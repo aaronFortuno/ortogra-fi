@@ -26,7 +26,16 @@ const probe = `
     const fresh=pixels();
     return current.every((v,i)=>v===fresh[i]);
   }
-  return {qa:{compare,frames,keys:()=>Array.from(motions.keys())},select,close,highlight,`;
+  function support(){
+    const batch=scene.getObjectByName('SupportOcclusion');
+    const spine=models.get('trama').group.getObjectByName('Spine_trama');
+    // compare() ends on a forced shadow pass. Measure both costs separately.
+    const refreshed=renderer.info.render.calls;
+    draw(scene,camera,Boolean(active));
+    return {instanced:batch.isInstancedMesh,count:batch.count,
+      neighbours:spine.material.userData.neighbours.toArray(),refreshed,calls:renderer.info.render.calls};
+  }
+  return {qa:{compare,support,frames,keys:()=>Array.from(motions.keys())},select,close,highlight,`;
 
 (async()=>{
   for(const [name,bytes] of Object.entries(assets))assert.equal(fs.statSync(path.join(root,name)).size,bytes,name);
@@ -79,18 +88,29 @@ const probe = `
     const result=await page.evaluate(async()=>{
       const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const check=async()=>{await settle();return desk.qa.compare();};
-      const initial=await check();
-      await desk.select('plec');const reading=await check();
-      await desk.close();const closed=await check();
+      const initial=await check(),shelf=desk.qa.support();
+      await desk.select('plec');const reading=await check(),away=desk.qa.support();
+      await desk.close();const closed=await check(),restored=desk.qa.support();
       desk.setWindow(true);const openWindow=await check();
       desk.setWindow(false);const closedWindow=await check();
-      return {initial,reading,closed,openWindow,closedWindow};
+      return {initial,reading,closed,openWindow,closedWindow,support:{shelf,away,restored}};
     });
+    const {shelf,away,restored}=result.support;
+    console.log('Contact shadows',result.support);
+    assert.ok(shelf.instanced && shelf.count>0 && shelf.calls<=226);
+    assert.ok(shelf.refreshed>shelf.calls && shelf.refreshed<=475);
+    assert.ok(shelf.neighbours[0]>0 && away.neighbours[0]===0);
+    assert.deepEqual(restored.neighbours,shelf.neighbours);
+    assert.equal(restored.count,shelf.count);
+    delete result.support;
     for(const [name,ok] of Object.entries(result))assert.ok(ok,'Cached shadows differ from full redraw: '+name);
 
     await page.emulateMedia({reducedMotion:'no-preference'});
     const metrics=await page.evaluate(async()=>{
       const {frames,keys}=desk.qa;
+      // The motion-preference change finishes pending animations. Let the
+      // browser deliver that event before starting the measured turn.
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       frames.length=0;
       await desk.moveView('left');
       const turn=frames.slice();
@@ -101,7 +121,7 @@ const probe = `
     assert.deepEqual(metrics.enter,['hover-plec']);
     assert.deepEqual(metrics.swap.sort(),['hover-plec','hover-trama']);
     const updates=metrics.turn.filter(f=>f.refresh).length;
-    assert.ok(updates<metrics.turn.length,'A turn should reuse the shadow map between ambient updates');
+    assert.ok(updates<metrics.turn.length,'A turn should reuse the shadow map between ambient updates: '+JSON.stringify(metrics.turn));
     assert.deepEqual(errors,[]);
     console.log('PASS: parallel startup, independent audio, cached shadows, instant motion and selective hover.');
     console.log({total,frames:metrics.turn.length,updates,averageCalls:metrics.turn.reduce((n,f)=>n+f.calls,0)/metrics.turn.length});

@@ -7,7 +7,15 @@ const origin='http://127.0.0.1:4187',out=path.resolve('output/desk-corner');
 const seat=[-.22,1.06,.53];
 const probe=`const qaScreen=p=>{const v=p.clone().project(camera),r=canvas.getBoundingClientRect();return{x:r.x+(v.x+1)*r.width/2,y:r.y+(1-v.y)*r.height/2};};
 const qaControls={trama:()=>models.get('trama').group.localToWorld(new THREE.Vector3(0,-.35,.87)),window:()=>room.sash.localToWorld(new THREE.Vector3(0,0,.5)),lamp:()=>room.switchTarget.getWorldPosition(new THREE.Vector3()),stapler:()=>content.getObjectByName('DeskStapler').localToWorld(new THREE.Vector3(0,.22,.12)),plant:()=>new THREE.Box3().setFromObject(content.getObjectByName('Pothos')).getCenter(new THREE.Vector3())};
-return {face:name=>{const d=qaControls[name]().sub(camera.position).normalize(),s=look.info();look.turn(Math.atan2(-d.x,-d.z)-s.yaw,Math.asin(d.y)-s.pitch);},probe:()=>({sheet:inspected?.mesh.position.toArray(),terrain:inspected?.mesh.rotation.toArray(),camera:camera.quaternion.toArray(),down:camera.getWorldDirection(new THREE.Vector3()).y,pages:active?.pages?.map(p=>p.material.map?.image?.src),trama:models.get('trama').group.position.toArray(),tramaHit:qaScreen(qaControls.trama()),shelf:shelf.info(),fly:qaScreen(life.fly.position),flyVisible:life.fly.visible,
+// Force one shadow refresh then sample the same pose with the cached map.
+const measureView=()=>{
+  renderer.shadowMap.needsUpdate=true;
+  lens.render(scene,camera,false);
+  const refreshed=renderer.info.render.calls;
+  lens.render(scene,camera,false);
+  return {...window.seatedStudy.diagnostics(),refreshed};
+};
+return {measureView,face:name=>{const d=qaControls[name]().sub(camera.position).normalize(),s=look.info();look.turn(Math.atan2(-d.x,-d.z)-s.yaw,Math.asin(d.y)-s.pitch);},probe:()=>({sheet:inspected?.mesh.position.toArray(),terrain:inspected?.mesh.rotation.toArray(),camera:camera.quaternion.toArray(),down:camera.getWorldDirection(new THREE.Vector3()).y,pages:active?.pages?.map(p=>p.material.map?.image?.src),trama:models.get('trama').group.position.toArray(),tramaHit:qaScreen(qaControls.trama()),shelf:shelf.info(),fly:qaScreen(life.fly.position),flyVisible:life.fly.visible,
 leaves:(()=>{const points=[];content.getObjectByName('Pothos')?.traverse(n=>{if(movingLeaves.has(n.name))points.push(qaScreen(new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3())));});return points;})(),
 window:qaScreen(room.sash.localToWorld(new THREE.Vector3(0,0,.5))),windowTravel:room.opening,switch:qaScreen(room.switchTarget.getWorldPosition(new THREE.Vector3())),
 stapler:qaScreen(content.getObjectByName('DeskStapler').localToWorld(new THREE.Vector3(0,.22,.12))),pressAngle:staplerPress.rotation.x,
@@ -42,7 +50,10 @@ async function close(page){await page.locator('#material-close').click();await p
       await page.route('**/escriptori-v2/scene.js*',async r=>{const response=await r.fetch();await r.fulfill({response,body:(await response.text()).replace('return {select,close,highlight,',probe)});});
       await page.goto(origin+'/escriptori/');await page.locator('#workspace[data-ready=true]').waitFor({timeout:90000});await page.locator('#desk-loading').waitFor({state:'hidden'});
       await layout(page);await fixed(page);assert.equal(await page.locator('#project-list button').count(),9);assert.equal(await page.locator('[data-website-id]').count(),0);assert.deepEqual(external,[]);
-      const initial=await page.evaluate(()=>seatedStudy.diagnostics());assert.ok(initial.calls<300,'Initial render stays below 300 draw calls');assert.ok(initial.triangles<155000);assert.ok(initial.textures<36);assert.equal(initial.dust,820);assert.equal(new Set(initial.garden.depths).size,3);
+      const initial=await page.evaluate(()=>seatedStudy.measureView());
+      assert.ok(initial.refreshed<500,'Initial view with a full shadow refresh stays below 500 draw calls');
+      assert.ok(initial.calls<300,'Initial view with cached shadows stays below 300 draw calls');
+      assert.ok(initial.triangles<155000);assert.ok(initial.textures<36);assert.equal(initial.dust,820);assert.equal(new Set(initial.garden.depths).size,3);
       if(!mobile)assert.ok(initial.pixelRatio>=.95&&initial.pixelRatio<=1.05,'Exploration keeps moderate resolution');assert.equal(await page.locator('#desk-canvas').evaluate(e=>e.style.imageRendering),'auto');
       await page.screenshot({path:path.join(out,mobile?'mobile-dark.png':'desktop.png')});
       const preview=await page.evaluate(()=>seatedStudy.probe().preview);assert.ok(preview.visible&&preview.lid< -1);assert.ok(preview.triangles<13000,'The initial box uses a real low-detail preview');

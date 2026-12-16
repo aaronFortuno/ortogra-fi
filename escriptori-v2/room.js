@@ -16,7 +16,14 @@ function plaster(){
     shader.vertexShader='varying vec3 cornerWorld;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncornerWorld=(modelMatrix*vec4(position,1.)).xyz;');
     shader.fragmentShader='varying vec3 cornerWorld;\n'+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>','#include <lights_fragment_end>\nfloat skirting=exp(-abs(cornerWorld.y-.75)*9.);float corner=exp(-abs(cornerWorld.x+.84)*11.)*exp(-abs(cornerWorld.z+.65)*10.);reflectedLight.indirectDiffuse*=1.-.22*skirting-.20*corner;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+      float topGap=abs(cornerWorld.y-.75);
+      float skirting=.28*exp(-topGap*10.)+.32*exp(-topGap*62.);
+      float corner=.42*exp(-length(cornerWorld.xz+vec2(.835,.645))*8.);
+      float shelf=(1.-smoothstep(.38,.47,abs(cornerWorld.x-.44)))*exp(-abs(cornerWorld.y-1.55)*18.);
+      float ambient=(1.-skirting)*(1.-corner)*(1.-.55*shelf);
+      reflectedLight.indirectDiffuse*=ambient;
+      reflectedLight.indirectSpecular*=ambient;`);
   };
   material.customProgramCacheKey=()=> 'corner-plaster-contact-v1';return material;
 }
@@ -43,7 +50,16 @@ export function createRoom(scene){
   box('WindowWallTop',[.07,1.02,2.2],[-.87,2.29,.4],wall);
   box('WindowWallBack',[.07,.96,.50],[-.87,1.31,-.43],wall);
   box('WindowWallFront',[.07,.96,.62],[-.87,1.31,1.17],wall);
-  box('DeskTop',[2,.047,.93],[.15,.7265,-.17],wood,.009);
+  const top=box('DeskTop',[2,.047,.93],[.15,.7265,-.17],wood,.009);
+  // Register the three veneer maps on the same cut. The default extrusion
+  // UVs tile the scan repeatedly across the depth of this small worktop.
+  const {uv,position,normal:boardNormal}=top.geometry.attributes;
+  for(let i=0;i<position.count;i++){
+    const across=Math.abs(boardNormal.getY(i))>.5;
+    const u=across||Math.abs(boardNormal.getZ(i))>.5?position.getX(i):position.getZ(i);
+    const v=across?-position.getZ(i):position.getY(i);
+    uv.setXY(i,u*.89+.92,v*.58+.33);
+  }
   box('DeskLeftEdge',[.05,.14,.88],[-.82,.66,-.17],wood,.003);
   box('DeskFrontApron',[1.91,.14,.035],[.15,.65,.278],wood,.003);
   for(const x of [-.72,1.02])for(const z of [-.5,.19])box('DeskLeg',[.06,.63,.06],[x,.315,z],wood,.004);
@@ -51,13 +67,19 @@ export function createRoom(scene){
   box('BookendFoot',[.40,.006,.23],[.11,.753,-.47],iron,.003);
   box('BookendUpright',[.009,.41,.23],[.307,.961,-.47],iron,.003);
   for(const z of [-.56,-.38]){const screw=new THREE.Mesh(new THREE.CylinderGeometry(.003,.003,.002,10),iron);screw.position.set(.29,.757,z);root.add(screw);}
-  const scar=new THREE.MeshStandardMaterial({color:'#664d31',roughness:1,transparent:true,opacity:.21,depthWrite:false});
+  const scar=new THREE.MeshStandardMaterial({color:'#624022',roughness:1,transparent:true,opacity:.31,depthWrite:false});
   let wearSeed=3071;const wearRandom=()=>{wearSeed=(Math.imul(wearSeed,1664525)+1013904223)>>>0;return wearSeed/4294967296;};
   for(let i=0;i<28;i++){
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(.006+wearRandom()**2*.042,.00022+wearRandom()*.00025),scar);m.rotation.set(-Math.PI/2,0,(wearRandom()-.5)*1.4);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(.006+wearRandom()**2*.042,.00029+wearRandom()*.00039),scar);m.rotation.set(-Math.PI/2,0,(wearRandom()-.5)*1.4);
     const x=i<19?-.15+(wearRandom()+wearRandom()-1)*.45:-.70+wearRandom()*1.65,z=i<19?.04+(wearRandom()+wearRandom()-1)*.17:-.37+wearRandom()*.58;m.position.set(x,.7506,z);root.add(m);
   }
-  const ringCanvas=document.createElement('canvas');ringCanvas.width=ringCanvas.height=192;const rc=ringCanvas.getContext('2d');rc.strokeStyle='rgba(85,59,31,.18)';rc.lineWidth=3;rc.beginPath();rc.ellipse(96,96,72,75,.2,.3,5.8);rc.stroke();
+  const ringCanvas=document.createElement('canvas');ringCanvas.width=ringCanvas.height=192;
+  const rc=ringCanvas.getContext('2d');
+  for(let i=0;i<64;i++){
+    const a=wearRandom()*5.4,r=70+wearRandom()*4;
+    rc.strokeStyle='rgba(83,48,20,.065)';rc.lineWidth=1+wearRandom()*4;
+    rc.beginPath();rc.arc(96,96,r,a,a+.06+wearRandom()*.73);rc.stroke();
+  }
   const ring=new THREE.Mesh(new THREE.PlaneGeometry(.092,.092),new THREE.MeshStandardMaterial({map:texture(ringCanvas),roughness:1,transparent:true,depthWrite:false}));ring.rotation.x=-Math.PI/2;ring.position.set(.31,.7508,.15);root.add(ring);
   const note=box('WallNote',[.12,.17,.001],[.43,1.25,-.642],new THREE.MeshStandardMaterial({map:noteTexture(),roughness:1}));note.rotation.z=-.065;
   const pin=new THREE.Mesh(new THREE.SphereGeometry(.004,10,7),new THREE.MeshStandardMaterial({color:'#a96745',roughness:.55}));pin.position.set(.43,1.327,-.636);root.add(pin);
@@ -87,7 +109,15 @@ export function createRoom(scene){
   const shade=new THREE.Mesh(new THREE.ConeGeometry(.065,.08,32,1,true),iron);shade.position.set(.91,1.075,.20);shade.rotation.z=-.18;root.add(shade);
   const bulb=new THREE.Mesh(new THREE.SphereGeometry(.012,10,8),new THREE.MeshBasicMaterial({color:'#fff0c7'}));bulb.position.set(.91,1.055,.20);root.add(bulb);
   const cable=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(.99,.757,.20),new THREE.Vector3(1.08,.754,.17),new THREE.Vector3(1.14,.73,.14),new THREE.Vector3(1.15,.63,.14)]),14,.002,5,false),new THREE.MeshStandardMaterial({color:'#373b33',roughness:.85}));root.add(cable);
-  const lamp=new THREE.SpotLight('#ffecd0',6.4,3.0,Math.PI/3,.85,2);lamp.position.copy(bulb.position);lamp.target.position.set(-.25,.75,.10);lamp.shadow.mapSize.set(1024,1024);lamp.shadow.camera.near=.03;lamp.shadow.camera.far=3;lamp.shadow.normalBias=.0012;lamp.shadow.bias=-.00006;lamp.shadow.radius=3.5;scene.add(lamp,lamp.target);
+  const lamp=new THREE.SpotLight('#ffecd0',6.4,3.0,Math.PI/3,.85,2);
+  lamp.position.copy(bulb.position);lamp.target.position.set(-.25,.75,.10);
+  // Start beyond the inside of the shade so its rim doesn't stripe the labels.
+  lamp.shadow.mapSize.set(1024,1024);lamp.shadow.camera.near=.10;lamp.shadow.camera.far=3;
+  lamp.shadow.camera.updateProjectionMatrix();
+  lamp.shadow.normalBias=.0012;lamp.shadow.bias=-.00006;
+  // At grazing angles a wide PCF kernel separates into visible stripes.
+  lamp.shadow.radius=1.05;lamp.shadow.intensity=.84;
+  scene.add(lamp,lamp.target);
   let opening=0;
   return {root,wood,trim,lamp,sash,outside,bulb,windowTargets:[glass,handle],switchTarget:lampSwitch,
     aperture:{center:new THREE.Vector3(-.802,1.31,.345),half:new THREE.Vector2(.43,.475)},
@@ -95,7 +125,8 @@ export function createRoom(scene){
     setLamp(on){lamp.intensity=on?6.4:0;bulb.visible=on;rocker.rotation.x=on?-.07:.07;},
     setWindow(t){opening=t;sash.rotation.y=-t*.48;},
     finish(){
-      wood.color.set('#aa8255');wood.roughness=.78;trim.color.set('#927247');trim.roughness=.86;
+      wood.color.set('#b98b60');wood.roughness=.83;wood.normalScale.setScalar(.36);
+      trim.color.set('#927247');trim.roughness=.86;
       const batches=new Map();root.updateWorldMatrix(true,true);
       for(const node of [...root.children])if(node.isMesh&&node!==outside&&node!==bulb){const key=node.material.uuid+'|'+Object.keys(node.geometry.attributes).sort().join(','),list=batches.get(key)||[];list.push(node);batches.set(key,list);}
       for(const nodes of batches.values())if(nodes.length>1){const material=nodes[0].material,geometries=nodes.map(n=>(n.geometry.index?n.geometry.toNonIndexed():n.geometry.clone()).applyMatrix4(n.matrix));const merged=mergeGeometries(geometries,false);if(merged){const mesh=new THREE.Mesh(merged,material);mesh.name='StaticRoom_'+material.name;mesh.castShadow=mesh.receiveShadow=true;root.add(mesh);for(const n of nodes){n.removeFromParent();n.geometry.dispose();}}for(const g of geometries)g.dispose();}

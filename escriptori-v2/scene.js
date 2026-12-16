@@ -8,9 +8,10 @@ import { createBinderShelf } from '../escriptori/binder-shelf.js?v=1.28.0';
 import { createPerformanceMonitor } from '../escriptori/performance.js?v=1.22.1';
 import { solarLight } from '../escriptori/solar.js?v=1.6.1';
 import { createSeatedLook, SEAT } from './seated-look.js?v=0.3.1';
-import { createRoom } from './room.js?v=0.3.4';
+import { createRoom } from './room.js?v=0.3.6';
+import { createContacts } from './contacts.js?v=0.3.6';
 import { createDeskLife, movingLeaves } from './life.js?v=0.3.5';
-import { addPatina } from './patina.js?v=0.3.2';
+import { addPatina } from './patina.js?v=0.3.6';
 import { createGarden } from './garden.js?v=0.3.2';
 import { createPeripheralFocus } from './focus.js?v=0.3.2';
 import { createSunlitDust } from './sunlit-dust.js?v=0.3.4';
@@ -56,7 +57,47 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     if(project.id==='pauta')group.traverse(n=>{if(n.isMesh)n.visible=false;});
     const labelMesh=new THREE.Mesh(new THREE.PlaneGeometry(project.kind==='binder'?.293:1.4,project.kind==='binder'?1.41:.26,project.kind==='binder'?6:1,project.kind==='binder'?28:1),new THREE.MeshStandardMaterial({name:'PaperLabel',map:labels[index],roughness:1,envMapIntensity:.10,transparent:true,side:THREE.DoubleSide,depthWrite:false}));labelMesh.name='MaterialLabel';
     let setLoad;
-    if(project.kind==='binder'){labelMesh.position.set(0,-.02,.825);group.add(labelMesh);setLoad=prepareBinderLoad(group,variant++);}
+    if(project.kind==='binder'){
+      const paper=labels[index].image,ink=paper.getContext('2d');
+      ink.save();ink.resetTransform();ink.globalCompositeOperation='source-atop';
+      const edge=ink.createLinearGradient(0,0,paper.width,0);
+      edge.addColorStop(0,'#61431f55');edge.addColorStop(.055,'#97682413');
+      edge.addColorStop(.4,'#fff9e803');edge.addColorStop(.95,'#b5864b0d');edge.addColorStop(1,'#72583440');
+      ink.fillStyle=edge;ink.fillRect(0,0,paper.width,paper.height);
+      const turn=variant%2?paper.width:0;
+      const fold=ink.createRadialGradient(turn,paper.height,0,turn,paper.height,93);
+      fold.addColorStop(0,'#efe5c3a0');fold.addColorStop(.46,'#fff7e355');
+      fold.addColorStop(.58,'#6143225a');fold.addColorStop(1,'#72532200');
+      ink.fillStyle=fold;ink.fillRect(0,paper.height-96,paper.width,96);
+      ink.restore();
+      labels[index].anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+      // Keep registration on the original board, even as the loaded binder
+      // bows or opens. The spine and both covers share a single cloth shader.
+      group.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        // The archive's opaque backing extended beyond the new ragged paper.
+        if(mesh.name.startsWith('Tape_'))mesh.visible=false;
+        if(!mesh.material.name.startsWith('Cloth_'))return;
+        const face=mesh.name.startsWith('Spine_')?0:mesh.name.startsWith('FrontCover')?1:-1;
+        const g=mesh.geometry,p=g.attributes.position,binding=new Float32Array(p.count*3);
+        for(let i=0;i<p.count;i++){
+          binding[i*3]=face===0?p.getX(i):p.getZ(i);
+          binding[i*3+1]=p.getY(i);
+          binding[i*3+2]=face;
+        }
+        g.setAttribute('binding',new THREE.BufferAttribute(binding,3));
+      });
+      labelMesh.position.set(0,-.02,.824);
+      labelMesh.rotation.z=[.005,-.009,.004,-.006,.008,-.003][variant%6];
+      const points=labelMesh.geometry.attributes.position;
+      for(let i=0;i<points.count;i++){
+        const x=points.getX(i),y=points.getY(i),side=variant%2?1:-1;
+        const lift=Math.max(0,side*x-y-.735);
+        points.setZ(i,.95*lift*lift+.0016*Math.sin(y*17+variant)*Math.cos(x*13));
+      }
+      labelMesh.geometry.computeVertexNormals();
+      group.add(labelMesh);setLoad=prepareBinderLoad(group,variant++);
+    }
     else if(project.kind==='box'){labelMesh.position.set(0,-.01,.732);group.add(labelMesh);group.position.set(.49,0,-.06);}
     else {labelMesh.position.set(.925,.051,-.81);labelMesh.rotation.x=-Math.PI/2;lid.add(labelMesh);group.position.set(project.id==='pauta'?.65:1.0,0,project.id==='pauta'?-.43:-.42);group.rotation.y=project.id==='pauta'?-.07:.13;if(project.id==='pauta')labelMesh.visible=false;}
     if(project.kind==='binder')group.position.z=-.47+(variant%3)*.009;
@@ -100,14 +141,16 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   const life=createDeskLife({scene,camera,canvas,plant:content.getObjectByName('Pothos'),landingSurfaces:[room.root,content],reduced,redraw:requestRender,onBrush:()=>onObjectSound('chime','leaf')});
   const rows=[createBinderShelf(['plec','trama','resso'].map(id=>models.get(id)),{left:-.831,surface:.75,gap:.001,animate,redraw:requestRender}),createBinderShelf(['sentit','fil-i-compte','mon-a-ma'].map(id=>models.get(id)),{left:-.10,right:.300,leanSign:-1,surface:.756,gap:.001,animate,redraw:requestRender})];
   const owner=m=>rows.find(row=>row.has(m)),shelf={has:m=>Boolean(owner(m)),take:m=>owner(m)?.take(m),leaving:(m,t)=>owner(m)?.leaving(m,t),prepareReturn:m=>owner(m)?.prepareReturn(m),restore:async()=>{for(const row of rows)if(row.info().departing)await row.restore();},info:()=>rows.map(row=>row.info())};
-  const contacts=createContacts(scene,models);
-  addPotContacts(scene,content);
+  const contacts=createContacts(scene,models,content);
+
   let manualMoment=null,lightingMoment=new Date(),daylight=solarLight(lightingMoment,{windowAzimuth:0});
   function paperBrightness(){return Math.min(1,.0005+daylight.day+(lampOn?.65:0));}
   function updateLighting(){
-    const day=daylight.day;sky.intensity=.0035+day*.32+(lampOn?.025*(1-day):0);scene.environmentIntensity=.001+day*.22+(lampOn?.018*(1-day):0);
+    const day=daylight.day,bounce=lampOn?1-day:0;
+    sky.intensity=.0035+day*.32+.115*bounce;
+    scene.environmentIntensity=.001+day*.22+.058*bounce;
     sky.color.set(day>.2?'#dae5e5':'#d9b88b');room.lamp.castShadow=lampOn&&day<.30;
-    room.lamp.intensity=lampOn?6.4*(1-.72*day):0;
+    room.lamp.intensity=lampOn?THREE.MathUtils.lerp(5.5,1.792,day):0;
     dust.material.uniforms.light.value=.001+day*.13+(lampOn?.18*(1-day):0);
     for(const m of models.values())for(const page of m.pages||[])page.material.color.setScalar(paperBrightness());
     if(inspected?.type==='sheet')inspected.mesh.material.color.setScalar(paperBrightness());
@@ -365,20 +408,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     diagnostics:()=>({look:look.info(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,materials:materials.size,lampOn,windowOpen,life:life.info(),garden:garden.info(),dust:dust.geometry.attributes.position.count,buffer:[canvas.width,canvas.height],pixelRatio:renderer.getPixelRatio(),focus:lens.info(),lighting:{day:daylight.day,sky:sky.intensity,environment:scene.environmentIntensity,lampShadow:room.lamp.castShadow,sunPower:sun.intensity,direction:daylight.direction,altitude:daylight.altitude,automatic:manualMoment===null}}),
   };
 }
-function createContacts(scene,models){
-  const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),pixels=x.createImageData(64,64);
-  for(let y=0;y<64;y++)for(let px=0;px<64;px++){const i=(y*64+px)*4,u=(px-31.5)/32,v=(y-31.5)/32;pixels.data[i+3]=80*Math.exp(-4*(Math.pow(u,6)+Math.pow(v,6)));}x.putImageData(pixels,0,0);
-  const texture=new THREE.CanvasTexture(c),geometry=new THREE.PlaneGeometry(1,1),shadows=new Map();
-  for(const model of models.values()){const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture,transparent:true,opacity:.55,depthWrite:false}));mesh.rotation.x=-Math.PI/2;mesh.name='Contact_'+model.project.id;scene.add(mesh);shadows.set(model,mesh);}
-  return {update(){for(const [model,mesh]of shadows){const b=model.bounds.clone().applyMatrix4(model.group.matrixWorld),size=b.getSize(new THREE.Vector3()),centre=b.getCenter(new THREE.Vector3());mesh.position.set(centre.x,Math.min(.757,Math.max(.7505,b.min.y-.0003)),centre.z);mesh.scale.set(size.x+.012,size.z+.012,1);mesh.material.opacity=.55*Math.exp(-Math.max(0,b.min.y-.758)*35);}}};
-}
-function addPotContacts(scene,content){
-  const c=document.createElement('canvas');c.width=c.height=64;const ctx=c.getContext('2d'),g=ctx.createRadialGradient(32,32,12,32,32,32);g.addColorStop(0,'#000b');g.addColorStop(1,'#0000');ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
-  const map=new THREE.CanvasTexture(c),material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false});
-  for(const [name,y,size]of [['Pothos',.8355,.098],['PencilCup',.7505,.092]]){
-    const node=content.getObjectByName(name),position=node.getWorldPosition(new THREE.Vector3()),mesh=new THREE.Mesh(new THREE.PlaneGeometry(size,size),material);mesh.name='Contact_'+name;mesh.rotation.x=-Math.PI/2;mesh.position.set(position.x,y,position.z);scene.add(mesh);
-  }
-}
+
 // Keep reactive leaves and their own veins together; batch the static foliage.
 function batchPlant(plant){
   if(!plant)return;plant.updateWorldMatrix(true,true);const inverse=plant.matrixWorld.clone().invert(),batches=new Map();
