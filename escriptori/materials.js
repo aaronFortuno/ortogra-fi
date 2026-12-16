@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HDRLoader } from '../assets/vendor/three/addons/loaders/HDRLoader.js';
 import { deskLayout } from './desk-layout.js?v=1.10.0';
 
-export async function prepareMaterials(room, scene, renderer, resources) {
+export async function loadDeskTextures(renderer, resources) {
   const loader = new THREE.TextureLoader();
   const texture = async name => {
     const url = new URL('../assets/desk/pbr/' + name, import.meta.url).href;
@@ -12,11 +12,15 @@ export async function prepareMaterials(room, scene, renderer, resources) {
     map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     return map;
   };
-  const [cloth, clothNormal, clothRough, oak, oakNormal, oakRough, studio] = await Promise.all([
+  return Promise.all([
     ...['book-color.webp?v=1.13.0', 'book-normal.webp', 'book-rough.webp?v=1.13.0',
       'oak-color.webp', 'oak-normal.webp', 'oak-rough.webp'].map(texture),
     resources.load(new URL('../assets/desk/pbr/studio.hdr', import.meta.url).href, objectURL => new HDRLoader().loadAsync(objectURL)),
   ]);
+}
+
+export async function prepareMaterials(room, scene, renderer, resources, textures) {
+  const [cloth, clothNormal, clothRough, oak, oakNormal, oakRough, studio] = textures ?? await loadDeskTextures(renderer, resources);
   oak.colorSpace = cloth.colorSpace = THREE.SRGBColorSpace;
   for (const map of [cloth, clothNormal, clothRough]) map.repeat.set(1.28, 1.28);
   // The veneer scan runs along U. Keep the pores and the finish registered
@@ -29,7 +33,7 @@ export async function prepareMaterials(room, scene, renderer, resources) {
 
   const cache = new Map();
   const paperGrain = paperTexture();
-  const plasterGrain = plasterTexture();
+  let plasterGrain;
   function prepare(source) {
     if (cache.has(source)) return cache.get(source);
     let material = source;
@@ -63,7 +67,7 @@ export async function prepareMaterials(room, scene, renderer, resources) {
       material.color.set('#e9e5db');
       material.roughness = .96;
       material.envMapIntensity = .65;
-      preparePlaster(material, plasterGrain);
+      preparePlaster(material, plasterGrain ??= plasterTexture());
     }
     if (kind === 'Paper' || kind === 'PaperEdges') {
       material.color.set('#f7f3e8');

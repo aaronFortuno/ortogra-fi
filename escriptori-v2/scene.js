@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from '../assets/vendor/three/addons/utils/BufferGeometryUtils.js';
-import { prepareMaterials } from '../escriptori/materials.js?v=1.22.0';
+import { loadDeskTextures, prepareMaterials } from '../escriptori/materials.js?v=1.22.1';
 import { prepareBinderLoad } from '../escriptori/binder-load.js?v=1.25.0';
 import { createLabelTexture } from '../escriptori/labels.js?v=1.11.0';
 import { createBinderShelf } from '../escriptori/binder-shelf.js?v=1.28.0';
@@ -9,7 +9,7 @@ import { createPerformanceMonitor } from '../escriptori/performance.js?v=1.22.1'
 import { solarLight } from '../escriptori/solar.js?v=1.6.1';
 import { createSeatedLook, SEAT } from './seated-look.js?v=0.3.1';
 import { createRoom } from './room.js?v=0.3.4';
-import { createDeskLife, movingLeaves } from './life.js?v=0.3.3';
+import { createDeskLife, movingLeaves } from './life.js?v=0.3.5';
 import { addPatina } from './patina.js?v=0.3.2';
 import { createGarden } from './garden.js?v=0.3.2';
 import { createPeripheralFocus } from './focus.js?v=0.3.2';
@@ -33,15 +33,28 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   Object.assign(sun.shadow.camera,{left:-1.45,right:1.45,top:1.2,bottom:-1.2,near:.1,far:8});sun.shadow.normalBias=.0007;sun.shadow.bias=-.00006;sun.shadow.radius=3;scene.add(sun,sun.target);
   sun.shadow.camera.updateProjectionMatrix();
   onStage(null,'Preparant els materials de la taula…');
-  const bytes=await resources.buffer(new URL('../assets/desk/escriptori.glb?v=1.15.0',import.meta.url).href),asset=await new GLTFLoader().parseAsync(bytes,new URL('../assets/desk/',import.meta.url).href);
+  const assetUrl=file=>new URL('../assets/desk/'+file,import.meta.url).href;
+  const idleLoader=new THREE.TextureLoader();
+  const texture=file=>resources.load(assetUrl(file),url=>idleLoader.loadAsync(url));
+  async function model(file){
+    const url=assetUrl(file);
+    return new GLTFLoader().parseAsync(await resources.buffer(url),new URL('.',url).href);
+  }
+  // All independent downloads can overlap. Assemble in catalogue order so
+  // the placement, binder deformations and material ordering stay deterministic.
+  const [asset,previewAsset,paperTexture,gardenTexture,textures,labels]=await Promise.all([
+    model('corner.glb?v=0.3.5'),model('reliefs/agulles-montserrat-preview.glb'),
+    texture('samples/pauta-1.webp'),texture('garden.webp'),
+    loadDeskTextures(renderer,resources),Promise.all(projects.map(createLabelTexture)),
+  ]);
   addMonAMaModel(asset.scene);
   let variant=0;
-  for(const project of projects){
+  for(const [index,project] of projects.entries()){
     const group=asset.scene.getObjectByName('Item_'+project.id),lid=group.getObjectByName('Lid_'+project.id);content.add(group);group.position.set(0,0,0);group.rotation.set(0,0,0);group.scale.setScalar(project.kind==='binder'?.19:.175);
     const colours={plec:'#835b4a',trama:'#9c843e',resso:'#4b6350',sentit:'#527475','fil-i-compte':'#aa823c','mon-a-ma':'#63735d'};
     group.traverse(n=>{if(n.isMesh&&n.material.name==='Cloth_'+project.id)n.material.color.set(colours[project.id]);});
     if(project.id==='pauta')group.traverse(n=>{if(n.isMesh)n.visible=false;});
-    const label=await createLabelTexture(project),labelMesh=new THREE.Mesh(new THREE.PlaneGeometry(project.kind==='binder'?.293:1.4,project.kind==='binder'?1.41:.26,project.kind==='binder'?6:1,project.kind==='binder'?28:1),new THREE.MeshStandardMaterial({name:'PaperLabel',map:label,roughness:1,envMapIntensity:.10,transparent:true,side:THREE.DoubleSide,depthWrite:false}));labelMesh.name='MaterialLabel';
+    const labelMesh=new THREE.Mesh(new THREE.PlaneGeometry(project.kind==='binder'?.293:1.4,project.kind==='binder'?1.41:.26,project.kind==='binder'?6:1,project.kind==='binder'?28:1),new THREE.MeshStandardMaterial({name:'PaperLabel',map:labels[index],roughness:1,envMapIntensity:.10,transparent:true,side:THREE.DoubleSide,depthWrite:false}));labelMesh.name='MaterialLabel';
     let setLoad;
     if(project.kind==='binder'){labelMesh.position.set(0,-.02,.825);group.add(labelMesh);setLoad=prepareBinderLoad(group,variant++);}
     else if(project.kind==='box'){labelMesh.position.set(0,-.01,.732);group.add(labelMesh);group.position.set(.49,0,-.06);}
@@ -51,11 +64,10 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     const model={project,group,lid,setLoad,hitQuad,homeLid:project.kind==='box'?-1.70:0,axis:project.kind==='binder'?'y':project.kind==='box'?'x':'z',angle:project.kind==='binder'?-Math.PI-.28:project.kind==='box'?-Math.PI*.57:Math.PI};lid.rotation[model.axis]=model.homeLid;models.set(project.id,model);
   }
   onStage(null,'Deixant els materials a mà…');
-  const idleLoader=new THREE.TextureLoader(),box=models.get('relleu-obert'),pauta=models.get('pauta');
-  const previewAsset=await new GLTFLoader().parseAsync(await resources.buffer(new URL('../assets/desk/reliefs/agulles-montserrat-preview.glb',import.meta.url).href),new URL('../assets/desk/reliefs/',import.meta.url).href);
+  const box=models.get('relleu-obert'),pauta=models.get('pauta');
   const preview=previewAsset.scene,pb=new THREE.Box3().setFromObject(preview),ps=pb.getSize(new THREE.Vector3()),pc=pb.getCenter(new THREE.Vector3()),normalise=1.28/Math.max(ps.x,ps.z);
   preview.scale.multiplyScalar(normalise);preview.position.set(-pc.x*normalise,-.22-pb.min.y*normalise,-pc.z*normalise);box.group.add(preview);box.idle=preview;
-  const paperTexture=await resources.load(new URL('../assets/desk/samples/pauta-1.webp',import.meta.url).href,url=>idleLoader.loadAsync(url));paperTexture.colorSpace=THREE.SRGBColorSpace;
+  paperTexture.colorSpace=THREE.SRGBColorSpace;
   pauta.idle=new THREE.Group();pauta.idle.name='LoosePautaSamples';pauta.group.add(pauta.idle);
   for(let i=0;i<4;i++){const sheet=new THREE.Mesh(new THREE.PlaneGeometry(1.78,2.30),new THREE.MeshStandardMaterial({map:paperTexture,color:'#f3efdf',roughness:1,side:THREE.DoubleSide}));sheet.rotation.set(-Math.PI/2,0,(i-1.5)*.035);sheet.position.set(Math.sin(i*2.4)*.06,.015+i*.009,Math.cos(i)*.04);pauta.idle.add(sheet);}
   for(const m of models.values()){
@@ -66,9 +78,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   for(const [name,x,z,scale]of [['Pothos',-.733,-.035,.12],['PencilCup',-.58,.22,.17],['LoosePencil',.39,.20,.15],['LooseWorksheet_1',.87,-.37,.12],['DeskStapler',.46,.19,.16]]){
     const node=asset.scene.getObjectByName(name);if(!node)continue;const holder=new THREE.Group();content.add(holder);holder.add(node);node.position.set(0,0,0);holder.position.set(x,0,z);holder.rotation.y=name==='LoosePencil'?-.4:name==='LooseWorksheet_1'?.06:0;holder.scale.setScalar(scale);holder.updateWorldMatrix(true,true);
     if(name==='PencilCup'){
-      // The imported cup has baked material primitives. Rebuild whole pencils,
-      // rather than rotating separate wood/paint primitives apart.
-      node.clear();
+      // The compact asset only retains the anchor for the procedural cup.
       const profile=[[0,0],[.20,0],[.24,.025],[.25,.515],[.245,.54],[.21,.54],[.205,.045],[0,.045]].map(p=>new THREE.Vector2(...p));
       node.add(new THREE.Mesh(new THREE.LatheGeometry(profile,24),new THREE.MeshPhysicalMaterial({name:'CornerCup',color:'#bdb8a7',roughness:.53,clearcoat:.12,clearcoatRoughness:.35})));
       const tipMaterial=new THREE.MeshStandardMaterial({color:'#c8ab7e',roughness:.85}),graphite=new THREE.MeshStandardMaterial({color:'#373b35',roughness:.48});
@@ -82,13 +92,10 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     holder.updateWorldMatrix(true,true);
     const b=new THREE.Box3().setFromObject(holder);holder.position.y+=(name==='Pothos'?.836:.751)-b.min.y;if(name==='DeskStapler')holder.rotation.y=-.18;
   }
-  // Dispose the unused large room after extracting the authored materials.
-  const usedGeometry=new Set(),usedMaterials=new Set(),usedTextures=new Set();content.traverse(n=>{if(n.isMesh){usedGeometry.add(n.geometry);for(const mat of [].concat(n.material)){usedMaterials.add(mat);for(const value of Object.values(mat))if(value?.isTexture)usedTextures.add(value);}}});
-  asset.scene.traverse(n=>{if(n.isMesh){if(!usedGeometry.has(n.geometry))n.geometry.dispose();for(const mat of [].concat(n.material))if(!usedMaterials.has(mat)){for(const value of Object.values(mat))if(value?.isTexture&&!usedTextures.has(value))value.dispose();mat.dispose();}}});asset.scene.clear();
   onStage(null,'Preparant la fusta, el vidre i la llum…');
-  const materials=await prepareMaterials(scene,scene,renderer,resources);addPatina(scene);room.finish();batchPlant(content.getObjectByName('Pothos'));const staplerPress=prepareStapler(content.getObjectByName('DeskStapler'));
+  const materials=await prepareMaterials(scene,scene,renderer,resources,textures);addPatina(scene);room.finish();batchPlant(content.getObjectByName('Pothos'));const staplerPress=prepareStapler(content.getObjectByName('DeskStapler'));
   scene.traverse(n=>{if(n.isMesh&&(n.material.isMeshBasicMaterial||n.material.transparent)){n.castShadow=false;n.receiveShadow=n.material.name==='PaperLabel';}});
-  room.outside.material.map=await resources.load(new URL('../assets/desk/garden.webp',import.meta.url).href,url=>new THREE.TextureLoader().loadAsync(url));room.outside.material.map.colorSpace=THREE.SRGBColorSpace;room.outside.material.color.set('#ffffff');room.outside.material.needsUpdate=true;
+  room.outside.material.map=gardenTexture;gardenTexture.colorSpace=THREE.SRGBColorSpace;room.outside.material.color.set('#ffffff');room.outside.material.needsUpdate=true;
   const garden=createGarden(scene,room.outside,reduced),dust=createSunlitDust(scene,sun,room.aperture);let lampOn=true,windowOpen=false;
   const life=createDeskLife({scene,camera,canvas,plant:content.getObjectByName('Pothos'),landingSurfaces:[room.root,content],reduced,redraw:requestRender,onBrush:()=>onObjectSound('chime','leaf')});
   const rows=[createBinderShelf(['plec','trama','resso'].map(id=>models.get(id)),{left:-.831,surface:.75,gap:.001,animate,redraw:requestRender}),createBinderShelf(['sentit','fil-i-compte','mon-a-ma'].map(id=>models.get(id)),{left:-.10,right:.300,leanSign:-1,surface:.756,gap:.001,animate,redraw:requestRender})];
@@ -115,24 +122,56 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     updateLighting();onLightingChange(lightingState());
   }
   function setMoment(date){if(date!==null&&(!(date instanceof Date)||!Number.isFinite(date.valueOf())))return false;manualMoment=date===null?null:new Date(date);setTime();return true;}
-  setTime();const minuteTimer=setInterval(()=>{if(!document.hidden)setTime();},60000);window.addEventListener('pagehide',()=>clearInterval(minuteTimer),{once:true});
-  function animate(key,update,duration=220){if(motions.has(key))motions.get(key).resolve();if(reduced.matches){update(1);requestRender();return Promise.resolve();}return new Promise(resolve=>{motions.set(key,{start:null,update,resolve,duration});requestRender();});}
+  setTime();const minuteTimer=setInterval(()=>{if(!document.hidden&&!manualMoment)setTime();},60000);window.addEventListener('pagehide',()=>clearInterval(minuteTimer),{once:true});
+  function animate(key,update,duration=220){
+    motions.get(key)?.resolve();
+    motions.delete(key);
+    // The camera, translucent sheets and inspection copies don't cast shadows.
+    // Use the same invalidation path for animated and instantaneous moves.
+    const movesProject=key==='material'||key.startsWith('shelf-')||key.startsWith('hover-');
+    const movesCaster=movesProject||key==='window'||key==='stapler';
+    function apply(t){
+      update(t);
+      if(movesCaster)renderer.shadowMap.needsUpdate=true;
+      if(movesProject){contactsDirty=true;controlsDirty=true;}
+    }
+    if(reduced.matches){apply(1);requestRender();return Promise.resolve();}
+    return new Promise(resolve=>{
+      motions.set(key,{start:null,update:apply,resolve,duration});
+      requestRender();
+    });
+  }
   function requestRender(){if(readyToRender&&!frame&&!document.hidden)frame=requestAnimationFrame(render);}
   function render(time){
-    monitor.begin();frame=0;const hadMotion=motions.size>0;for(const [key,m]of motions){m.start??=time;const u=THREE.MathUtils.clamp((time-m.start)/m.duration,0,1);m.update(u*u*(3-2*u));if(u===1){motions.delete(key);m.resolve();}}
-    if(!active)camera.position.set(...SEAT);camera.updateMatrixWorld();scene.updateMatrixWorld();
-    if(contactsDirty||hadMotion){contacts.update();contactsDirty=false;}
+    monitor.begin();frame=0;
+    for(const [key,m]of motions){
+      m.start??=time;
+      const u=THREE.MathUtils.clamp((time-m.start)/m.duration,0,1);
+      m.update(u*u*(3-2*u));
+      if(u===1){motions.delete(key);m.resolve();}
+    }
+    if(!active)camera.position.set(...SEAT);
+    camera.updateMatrixWorld();
+    // Three updates the scene during render. Only contacts need fresh project
+    // transforms earlier; avoid a second full scene traversal on every frame.
+    if(contactsDirty){
+      for(const m of models.values())m.group.updateWorldMatrix(true,false);
+      contacts.update();contactsDirty=false;
+    }
     const living=!reduced.matches&&!document.hidden&&!active;
     if(living){
       clock+=lastTime===undefined?0:Math.min(.1,(time-lastTime)/1000);lastTime=time;dust.material.uniforms.time.value=clock;
       life.tick(clock);
-      if(time-lastShadow>250){renderer.shadowMap.needsUpdate=true;lastShadow=time;}
+      if(time-lastShadow>250)renderer.shadowMap.needsUpdate=true;
     }
     if(!living)lastTime=undefined;dust.visible=!active;garden.tick(clock,camera);
     if(inspected?.type==='sheet')placeInspection();
-    if(controlsDirty||hadMotion||!lastView.equals(camera.matrixWorld)||!lastProjection.equals(camera.projectionMatrix)){projectControls();lastView.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);controlsDirty=false;}
-    if(hadMotion)renderer.shadowMap.needsUpdate=true;lens.render(scene,camera,Boolean(active));monitor.end();
-    clearTimeout(ambientTimer);if(living&&!life.moving())ambientTimer=setTimeout(requestRender,1000/30);if(motions.size||(living&&life.moving()))requestRender();
+    if(controlsDirty||!lastView.equals(camera.matrixWorld)||!lastProjection.equals(camera.projectionMatrix)){projectControls();lastView.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);controlsDirty=false;}
+    if(renderer.shadowMap.needsUpdate)lastShadow=time;
+    lens.render(scene,camera,Boolean(active));monitor.end();
+    clearTimeout(ambientTimer);
+    if(motions.size||(living&&life.moving()))requestRender();
+    else if(living)ambientTimer=setTimeout(requestRender,1000/30);
   }
   const projected=new THREE.Vector3();
   function projectPoint(p){return projected.copy(p).project(camera).toArray();}
@@ -155,7 +194,9 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   function resize(){
     const reading=['reading','inspecting','changing'].includes(phase),w=canvas.clientWidth,h=canvas.clientHeight;
     const ratio=reading?Math.min(devicePixelRatio,1.5):Math.min(devicePixelRatio,1.05,1440/w,900/h);
-    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);dust.material.uniforms.pixelRatio.value=ratio;lens.resize(canvas.width,canvas.height);
+    if(renderer.getPixelRatio()!==ratio||canvas.width!==Math.floor(w*ratio)||canvas.height!==Math.floor(h*ratio))renderer.setDrawingBufferSize(w,h,ratio);
+    dust.material.uniforms.pixelRatio.value=ratio;
+    if(!reading)lens.resize(canvas.width,canvas.height);
     canvas.style.imageRendering='auto';canvas.dataset.finish=reading?'print':'textured';
     camera.aspect=w/h;camera.updateProjectionMatrix();controlsDirty=true;requestRender();
   }
@@ -242,7 +283,8 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     if(!active||!['reading','inspecting'].includes(phase))return;if(inspected)await leaveInspection();const m=active;phase='closing';surface.dataset.busy='true';resize();
     await shelf.prepareReturn(m);await animate('material',t=>m.journey(1-t),2500);if(shelf.has(m))await shelf.restore();
     for(const page of m.pages||[]){page.removeFromParent();page.geometry.dispose();page.material.dispose();}m.pages=null;if(m.terrains)for(const node of m.terrains.values())node.visible=false;
-    if(m.idle)m.idle.visible=true;delete m.visit;life.pause(false);active=null;phase='shelf';look.enabled=true;look.sync();delete surface.dataset.open;delete surface.dataset.busy;controlsDirty=true;contactsDirty=true;requestRender();
+    if(m.idle){m.idle.visible=true;renderer.shadowMap.needsUpdate=true;}
+    delete m.visit;life.pause(false);active=null;phase='shelf';look.enabled=true;look.sync();delete surface.dataset.open;delete surface.dataset.busy;controlsDirty=true;contactsDirty=true;requestRender();
   }
   async function changeSample(delta){
     if(!active||phase!=='reading')return;const m=active,count=m.project.kind==='box'?m.project.reliefs.length:3,index=(m.index+delta+count)%count;
@@ -288,7 +330,16 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   canvas.addEventListener('pointerup',()=>heldPointer=null);canvas.addEventListener('pointercancel',()=>heldPointer=null);
   canvas.addEventListener('keydown',e=>{if(inspected?.type==='sheet'&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();inspected.scroll=THREE.MathUtils.clamp(inspected.scroll+(e.key==='ArrowDown'?.025:-.025),-.16,.16);requestRender();}});
   canvas.addEventListener('wheel',e=>{if(!inspected)return;e.preventDefault();if(inspected.type==='sheet')inspected.scroll=THREE.MathUtils.clamp(inspected.scroll+e.deltaY*.00025,-.16,.16);else inspected.mesh.rotation.y+=e.deltaY*.002;requestRender();},{passive:false});
-  function highlight(id){if(active||phase!=='shelf')return;hovered=id;for(const m of models.values()){const from=m.group.position.clone(),to=m.home.clone();if(m.project.id===id)to.z+=.015;animate('hover-'+m.project.id,t=>m.group.position.lerpVectors(from,to,t));}requestRender();}
+  function highlight(id){
+    if(active||phase!=='shelf'||hovered===id)return;
+    const previous=hovered;hovered=id;
+    for(const key of [previous,id]){
+      if(!key)continue;
+      const m=models.get(key),from=m.group.position.clone(),to=m.home.clone();
+      if(key===id)to.z+=.015;
+      animate('hover-'+key,t=>m.group.position.lerpVectors(from,to,t));
+    }
+  }
   async function moveView(direction){
     if(active||phase!=='shelf'||motions.has('look'))return;const from=camera.quaternion.clone(),fromFov=camera.fov;if(direction==='home')look.home();else look.turn(direction==='left'?.28:-.28,0);
     const to=camera.quaternion.clone(),toFov=camera.fov;camera.quaternion.copy(from);camera.fov=fromFov;camera.updateProjectionMatrix();look.enabled=false;

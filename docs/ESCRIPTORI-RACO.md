@@ -1,4 +1,4 @@
-# Racó de treball · 28 de novembre de 2026
+# Racó de treball · 16 de desembre de 2026
 
 La vista principal d’[Escriptori](https://ortogra.fi/escriptori/) segueix el [croquis de l’autor](references/mockup-escriptori.png): una cantonada propera de taula, arxivadors recolzats i descobertes girant el cap. La finestra és a l’esquerra del dibuix. La portada ofereix un únic accés; `/escriptori-v2/` redirigeix al principal. L’escena anterior i els seus minijocs es conserven a `/escriptori/anterior.html`.
 
@@ -63,6 +63,14 @@ La mosca alterna repòs, passejades i vols autònoms. Les pauses, els punts de r
 Els punts de repòs es comproven amb raigs sobre els sòlids visibles. La mosca pot caminar per la taula, els materials i les parets: valida vuit punts del recorregut i la normal abans de caminar, evitant passar una vora o penetrar un objecte. El cos s’orienta segons la superfície i les potes tenen una petita alternança. Les ales es pleguen sobre el dors en repòs i caminant; només es despleguen i bateguen durant el vol, amb una transició breu. Les decisions i la posició del punter no s’envien a analítica. Durant la consulta queda oculta. Amb moviment reduït s’aturen el vol, les passejades, les reaccions animades i el vent.
 
 ## Rendiment i comprovacions
+
+El racó utilitza `assets/desk/corner.glb` (2.216.836 bytes). El fitxer original `escriptori.glb` (4.618.496 bytes) continua disponible per a l’escena arxivada. Després d’una exportació de Blender, executa `node tools/prepare-desk-corner-model.cjs` i tot seguit `node tools/prepare-desk-loading.cjs`. L’extractor copia la geometria dels objectes seleccionats sense reduir-ne la precisió ni els polígons. Conserva l’ancoratge del pot que es reconstrueix en codi i omet la sala antiga i les textures incrustades que el racó substitueix.
+
+Els onze recursos de l’índex inicial passen de 10.326.516 a 7.924.856 bytes. Aquesta suma exclou codi, interfície i àudio. El vent es prepara amb prioritat alta i la vista no n’espera la descodificació. Les descàrregues dels models i les textures se solapen amb la preparació de les etiquetes. El muntatge conserva l’ordre del catàleg.
+
+El mapa d’ombres es renova quan canvia la llum o es mou un objecte que projecta ombra, també quan el moviment reduït aplica la posició final directament. Girar la càmera i canviar de fitxa reutilitzen el mapa entre actualitzacions ambientals. Els contactes s’actualitzen quan es desplacen els materials. El punter només comprova triangles de la planta si el raig travessa la zona que poden ocupar les fulles en reposar o doblegar-se.
+
+Amb el servidor local en marxa, `node tools/check-desk-corner-efficiency.cjs` reté el vent i el model per comprovar la càrrega independent. Compara també les ombres amb un recàlcul complet en obrir i tancar Plec i la finestra, i comprova quins materials s’animen amb el punter. El 16/12/2026, en un gir de 28 fotogrames a 1.280 × 800 amb Chrome i gràfics Intel, les actualitzacions del mapa van passar de 28 a 2 i les crides mitjanes de dibuix de 475 a 252. Les xifres depenen de la vista, el dispositiu i la cadència de pantalla.
 
 L’exploració es limita a una escala màxima d’1,05, amb un sostre de 1.440 × 900. En una vista de 1.440 × 844 i densitat 1 es dibuixa a la mida CSS, amb una interpolació més suau que en la primera prova a escala 0,8. Es manté el mapa d’ombres de 1.024 px i la densitat limitada en pantalles d’alta resolució. La reducció de píxels i de mostres no garanteix un increment concret d’FPS: també hi influeixen les crides de dibuix, els shaders i el dispositiu.
 

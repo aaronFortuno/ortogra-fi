@@ -7,6 +7,19 @@ export const movingLeaves=new Set(['IndoorLeaf_2','IndoorLeaf_5','IndoorLeaf_8',
 export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],reduced,redraw,onBrush=()=>{},randomSource=Math.random}){
   const random=randomSource,ray=new THREE.Raycaster(),surfaceRay=new THREE.Raycaster(),pointer=new THREE.Vector2(),mouse=new THREE.Vector2(),leaves=[],legs=[];
   plant?.traverse(n=>{if(movingLeaves.has(n.name))leaves.push({node:n,rest:n.quaternion.clone(),bend:0,velocity:0,phase:leaves.length*1.73});});
+  // The pot stays fixed. Include the full rotation envelope of each flexible
+  // leaf so a fast sweep can still hit a leaf bent beyond its resting bounds.
+  const plantBounds=new THREE.Box3();
+  if(plant){
+    plant.updateWorldMatrix(true,true);
+    plantBounds.setFromObject(plant);
+    for(const {node} of leaves){
+      const pivot=node.getWorldPosition(new THREE.Vector3());
+      const sphere=new THREE.Box3().setFromObject(node).getBoundingSphere(new THREE.Sphere());
+      const radius=sphere.radius+pivot.distanceTo(sphere.center);
+      plantBounds.union(new THREE.Box3().setFromCenterAndSize(pivot,new THREE.Vector3().setScalar(2*radius)));
+    }
+  }
   const fly=new THREE.Group();fly.name='DeskFly';scene.add(fly);
   const body=new THREE.MeshStandardMaterial({color:'#252923',roughness:.48,metalness:.25}),eye=new THREE.MeshStandardMaterial({color:'#684332',roughness:.6});
   const abdomen=new THREE.Mesh(new THREE.CapsuleGeometry(.0016,.004,3,7),body);abdomen.rotation.x=Math.PI/2;fly.add(abdomen);
@@ -121,6 +134,7 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
       const from=lastPointer||{x,y},dx=x-from.x,dy=y-from.y,steps=Math.min(16,Math.max(1,Math.ceil(Math.hypot(dx,dy)/7)));
       for(let i=1;i<=steps;i++){
         pointer.set((from.x+dx*i/steps)/rect.width*2-1,1-(from.y+dy*i/steps)/rect.height*2);ray.setFromCamera(pointer,camera);
+        if(!ray.ray.intersectsBox(plantBounds)){hoveredLeaf=null;continue;}
         const hit=ray.intersectObject(plant,true)[0],id=leafAt(hit);
         if(id&&id!==hoveredLeaf)brush(hit.point,dx);hoveredLeaf=id;
       }
