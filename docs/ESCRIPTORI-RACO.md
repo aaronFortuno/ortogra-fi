@@ -38,7 +38,7 @@ El 16/12/2026, a la vista inicial de tarda en Chrome a 1.280 × 800 amb el mapa 
 
 En alternar la versió `2c41407` i aquesta en el mateix navegador, la mediana del temps per fotograma a la vista fixa va passar de 7,70 a 7,45 ms (15 lots de 20 dibuixos per versió, després de l’escalfament, amb sincronització al final de cada lot). La variació entre lots és més gran que la diferència entre versions. En el gir de 28 fotogrames es van conservar les dues actualitzacions d’ombres amb 236 crides de dibuix de mitjana.
 
-Després de la primera prova pixelada, l’escena explorable recupera més resolució i interpolació suau: el canvas deixa d’utilitzar `image-rendering: pixelated` i les fulles exteriors utilitzen filtrat lineal. Es conserva una resolució moderada i es prescindeix de MSAA; la interfície HTML manté la seva resolució. En lectura, les fitxes recuperen fins a 1,5 píxels per píxel CSS. No es pixelitzen les imatges font de les fitxes. El petit relleu procedural de la pàtina també s’ha suavitzat per evitar un aspecte massa granulat.
+Després de la primera prova pixelada, l’escena explorable recupera més resolució i interpolació suau: el canvas deixa d’utilitzar `image-rendering: pixelated`. Es conserva una resolució moderada i es prescindeix de MSAA; la interfície HTML manté la seva resolució. En lectura, les fitxes recuperen fins a 1,5 píxels per píxel CSS. No es pixelitzen les imatges font de les fitxes. El petit relleu procedural de la pàtina també s’ha suavitzat per evitar un aspecte massa granulat.
 
 `patina.js` utilitza un únic camp procedural de 256 × 256 amb soroll interpolat a tres escales. Dues lectures del camp separen taques àmplies i porus fins, sense el patró d’ones repetitiu anterior. Cada material té un desplaçament diferent. Un atribut estàtic de coordenades de cara concentra el fregament irregular a les vores. Modula color i rugositat, conservant els mapes PBR locals; la tela utilitza un relleu normal més discret i evita el relleu procedural que donava taques excessives. No es descarreguen textures noves ni s’afegeixen polígons. Les petites ratlles de la taula tenen longituds i posicions irregulars, més concentrades a la zona de treball.
 
@@ -52,23 +52,27 @@ El mapa solar es manté a 1.024 px, amb una projecció de 2,9 × 2,4 m centrada 
 
 La icona de rellotge dels controls recupera el **regulador d’hora**, amb selector de data, hora precisa i una barra lliscant de tot el dia. El sol respecta l’estació de l’any. La prova manual és temporal i no s’escriu a l’emmagatzematge local; «Hora actual» retorna al rellotge automàtic, que s’actualitza cada minut i quan la pestanya torna a ser visible. Canviar l’hora conserva la tria explícita de la làmpada i el tema de la interfície. El quadre s’ancora al botó, s’adapta a pantalles petites i en altura reduïda té desplaçament intern. Es tanca en obrir un material.
 
-`garden.js` deixa la fotografia existent al fons, a 4,8 m del pla d’origen. Dues capes de branques i fulles instanciades, a 1,26 i 2,15 m, donen profunditat davant seu. El vent es calcula al shader i el gir de mirada aplica un desplaçament de paral·laxi petit, limitat a uns centímetres. La finestra gira amb frontissa, marc i vidre junts; obrir-la actualitza també el filtre del so. La llum continua seguint l’hora solar i la làmpada; el tema de la interfície es tria independentment.
+`garden.js` conserva la fotografia al fons i construeix dues branques tridimensionals a 1,53 i 2,15 m del pla d’origen. Cada branca sencera es dibuixa en una crida. Les fulles tenen un plec central, la base es mou amb la branca i les puntes tremolen per separat. Les ràfegues arriben a cada pla amb un retard diferent. Quan la finestra queda fora de camp, s’omet el dibuix del jardí. El vidre i el marc continuen girant junts amb la frontissa i l’obertura controla també el filtre del so.
+
+El pas ocasional de núvols atenua gradualment la llum del jardí i fins a un 27 % del sol directe. També ho reflecteix la pols, que llegeix la mateixa intensitat. La simulació conserva la posició solar i reutilitza el mapa d’ombres. Amb moviment reduït la llum es manté estable i s’atura el vent.
 
 ## Pols, planta i mosca
 
 La pols utilitza 820 punts en un únic dibuix amb moviment al shader. Es concentra prop de la zona visible, amb més densitat i una mida i deriva una mica més evidents; els contorns continuen sent suaus. `sunlit-dust.js` comprova per a cada partícula si el raig cap al sol travessa l’obertura de la finestra i si un objecte el tapa, reutilitzant el mateix mapa solar. Dins de la llum directa les partícules brillen més, amb un límit suau a les vores de l’obertura; fora en queda una presència indirecta més discreta. La mida depèn de la distància i la llum. No s’afegeixen rajos rectes, volums de render, nous llums ni mapes d’ombres per a la pols.
 
-Quatre fulles conserven els nervis com a part de la geometria mòbil. La resta de la planta s’agrupa per material. El punter impulsa un moll amortit amb força variable només quan la primera superfície de la planta que toca és una fulla o un nervi. El test, la terra i les tiges no activen aquesta reacció.
+`plant.js` agrupa les 26 fulles en una sola malla animada amb una articulació a cada pecíol. Les tiges arriben als punts de gir i els nervis comparteixen una textura generada al navegador. Això estalvia els 19.968 triangles dels nervis del model original. Les fulles responen amb rigideses diferents a la mateixa ràfega que es veu a fora, amb un retard de 340 ms i més amplitud si la finestra és oberta.
 
 El so de les fulles utilitza el [chime enregistrat aportat per l’autor](../assets/desk/audio/README.md#dring-de-les-fulles), servit localment (32.640 bytes). `escriptori/leaf-chime.js` el descodifica una sola vegada i crea una veu nova en cada entrada del punter en una fulla, encara que altres drings estiguin sonant. Cada veu puja aleatòriament entre 3 i 10 semitons, evita repetir el to anterior i té un volum molt baix. No hi ha un interval global entre fulles. Mantenir el punter dins de la mateixa fulla no el repeteix; sortir-ne i tornar-hi sí. Un escombrat ràpid comprova fins a 16 punts intermedis per conservar els contactes.
 
-L’agrupació estàtica de la planta conserva l’identificador de cadascuna de les 26 fulles amb rangs de triangles, sense més geometria, atributs de GPU ni crides de dibuix. Fulla i nervis comparteixen identificador. El test, la terra i les tiges continuen silenciosos. L’impuls del moll té el seu límit propi, independent del so; amb moviment reduït es pot sentir el dring sense animar les fulles.
+Les malles individuals es conserven només per detectar el punter, amb el mateix gir de cada fulla visible. El contacte impulsa la fulla concreta i la direcció del gest en determina el sentit. Cada fulla té un límit d’impuls propi de 120 ms, independent del so. El test, la terra i les tiges són silenciosos. Amb moviment reduït es pot sentir el dring sense animar les fulles.
 
 Les veus respecten el silenci, el focus i la política d’activació del navegador de l’ambient compartit. Silenciar cancel·la també els contactes pendents de la primera descàrrega, per evitar reproduir-los després de reactivar el so. No es descarrega el banc de fregaments en tocar una fulla. L’escena arxivada manté els seus enregistraments i accions anteriors.
 
 La mosca alterna repòs, passejades i vols autònoms. Les pauses, els punts de repòs, el nombre de corbes i les desviacions del vol varien, amb aleatorietat nova a cada visita. Els vols duren entre 0,38 i 1,3 segons segons el recorregut. En un 35% dels intents es prova un lloc a 156–252 px del punter recent; si no és una superfície vàlida s’explora de forma independent. La resta d’intents no depenen del punter. Acostar-se a menys de 48 px la fa fugir.
 
-Els punts de repòs es comproven amb raigs sobre els sòlids visibles. La mosca pot caminar per la taula, els materials i les parets: valida vuit punts del recorregut i la normal abans de caminar, evitant passar una vora o penetrar un objecte. El cos s’orienta segons la superfície i les potes tenen una petita alternança. Les ales es pleguen sobre el dors en repòs i caminant; només es despleguen i bateguen durant el vol, amb una transició breu. Les decisions i la posició del punter no s’envien a analítica. Durant la consulta queda oculta. Amb moviment reduït s’aturen el vol, les passejades, les reaccions animades i el vent.
+La mosca alterna vols baixos sobre la taula amb trajectes més alts i girs amb inclinació del cos. Quan s’espanta arrenca de seguida. En vols llargs pot frenar un instant abans d’aterrar. En caminar avança a petits impulsos i alterna dos grups de tres potes. De tant en tant es frega les potes davanteres en repòs. Les ales es pleguen sobre el dors quan camina o s’atura.
+
+Els punts de repòs es comproven amb raigs sobre els sòlids visibles. Abans de caminar es validen vuit punts i les normals de la superfície. Els vols segueixen corbes i no resolen col·lisions contínues amb tots els obstacles. Durant la consulta d’un recurs la mosca queda oculta. Amb moviment reduït s’aturen les animacions. No s’envien les decisions de la mosca ni la posició del punter a l’analítica.
 
 ## Rendiment i comprovacions
 
@@ -77,6 +81,18 @@ El racó utilitza `assets/desk/corner.glb` (2.216.836 bytes). El fitxer original
 Els onze recursos de l’índex inicial passen de 10.326.516 a 7.924.856 bytes. Aquesta suma exclou codi, interfície i àudio. El vent es prepara amb prioritat alta i la vista no n’espera la descodificació. Les descàrregues dels models i les textures se solapen amb la preparació de les etiquetes. El muntatge conserva l’ordre del catàleg.
 
 El mapa d’ombres es renova quan canvia la llum o es mou un objecte que projecta ombra, també quan el moviment reduït aplica la posició final directament. Girar la càmera i canviar de fitxa reutilitzen el mapa entre actualitzacions ambientals. Els contactes s’actualitzen quan es desplacen els materials. El punter només comprova triangles de la planta si el raig travessa la zona que poden ocupar les fulles en reposar o doblegar-se.
+
+La tercera iteració ajusta el volum de la planta segons l’angle de les fulles perquè la càmera i el sol decideixin per separat si l’han de dibuixar. El jardí es comprova contra l’obertura de la finestra. Els recursos inicials de l’índex es mantenen en 7.924.856 bytes. La textura de nervis i les dades d’articulació es generen al navegador.
+
+Comparació local amb `3a2d90f` en Chrome a 1.280 × 800. S’han alternat les dues versions, repetint la prova en ordre invers. Cada tanda consta de 23 lots de 15 fotogrames amb animació, un recàlcul d’ombres per lot i sincronització al final. Els intervals mostren les dues medianes del temps per fotograma. Les crides corresponen a la mitjana d’un lot amb la mosca en repòs.
+
+| Vista | Temps anterior | Temps actual | Crides anteriors | Crides actuals |
+|---|---:|---:|---:|---:|
+| Taula | 5,00–5,07 ms | 4,87–5,27 ms | 227 | 219 |
+| Finestra oberta | 3,07–3,27 ms | 2,80–3,07 ms | 129 | 108 |
+| Planta | 3,93–4,00 ms | 3,73–3,93 ms | 165 | 135 |
+
+Els valors serveixen per comparar el cost local de dibuix. La cadència visible també depèn del dispositiu, del navegador i del límit de l’animació ambiental.
 
 Amb el servidor local en marxa, `node tools/check-desk-corner-efficiency.cjs` reté el vent i el model per comprovar la càrrega independent. Compara també les ombres amb un recàlcul complet en obrir i tancar Plec i la finestra, i comprova quins materials s’animen amb el punter. El 16/12/2026, en un gir de 28 fotogrames a 1.280 × 800 amb Chrome i gràfics Intel, les actualitzacions del mapa van passar de 28 a 2 i les crides mitjanes de dibuix de 475 a 252. Les xifres depenen de la vista, el dispositiu i la cadència de pantalla.
 

@@ -6,6 +6,7 @@ const origin='http://127.0.0.1:4187';
 const html=`<!doctype html><html><head><script type="importmap">{"imports":{"three":"/assets/vendor/three/three.module.min.js"}}</script><style>body{margin:0}main,canvas{width:1440px;height:844px;display:block}</style></head><body><main><canvas></canvas></main><script type="module">
 import * as THREE from 'three';
 import {createDeskLife} from '/escriptori-v2/life.js';
+import {createGarden,breezeAt} from '/escriptori-v2/garden.js';
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,1440/844,.025,12),canvas=document.querySelector('canvas'),root=new THREE.Group(),reduced={matches:false};scene.add(root);
 camera.position.set(-.22,1.06,.53);camera.rotation.set(-.42,-.14,0,'YXZ');camera.updateMatrixWorld();
 function box(size,pos){const mesh=new THREE.Mesh(new THREE.BoxGeometry(...size),new THREE.MeshStandardMaterial());mesh.position.set(...pos);root.add(mesh);return mesh;}
@@ -27,6 +28,27 @@ for(let i=0;i<50000&&life.info().landings<80;i++){
   if(info.landings>previous){previous=info.landings;stats[info.landingFromPointer?'biased':'independent']++;if(info.lastCause==='explore')stats.spontaneous++;if(info.landingFromPointer)stats.gaps.push(info.lastLandingGap);stats.unique.add(info.position.map(n=>n.toFixed(3)).join(','));stats.durations.add(info.lastDuration.toFixed(2));}
 }
 const summary={...stats,unique:stats.unique.size,durations:stats.durations.size,info:life.info()};
+const backdrop=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+const garden=createGarden(scene,backdrop,reduced);
+garden.setDay(1);
+const plant=new THREE.Group(),rest=new THREE.Quaternion();
+for(let i=0;i<26;i++){
+  const joint=new THREE.Group();joint.name='IndoorLeaf_'+i;plant.add(joint);
+  joint.add(new THREE.Mesh(new THREE.BoxGeometry(.04,.04,.04)));
+}
+const breeze=createDeskLife({scene,camera,canvas,plant,reduced,redraw:()=>{},randomSource:()=>.9});
+const draft=opening=>{
+  for(let i=0;i<30;i++)breeze.tick(opening+i/30,1,opening);
+  return plant.children.map(node=>node.quaternion.angleTo(rest));
+};
+const closed=draft(0),open=draft(1);
+const light=[],wind=[];
+for(let i=0;i<120;i++){light.push(garden.tick(i*.25,camera));wind.push(breezeAt(i*.25));}
+summary.air={closed:Math.max(...closed),open:Math.max(...open),varied:new Set(open).size,
+  low:Math.min(...wind),high:Math.max(...wind),sun:Math.max(...light),shade:Math.min(...light)};
+reduced.matches=true;
+summary.air.still=garden.tick(5,camera)===1&&garden.info().wind.every(v=>v===0);
+reduced.matches=false;
 canvas.parentElement.dispatchEvent(new PointerEvent('pointerleave'));const biasBefore=life.info().pointerLandings,landingsBefore=life.info().landings;
 for(let i=0;i<20000&&life.info().landings<landingsBefore+12;i++)advance();
 summary.withoutPointer=life.info().pointerLandings-biasBefore;
@@ -38,5 +60,10 @@ life.pause(true);summary.pausedVisible=life.fly.visible;window.result=summary;
   await context.route('**/*',r=>{if(new URL(r.request().url()).origin===origin)return r.continue();external.push(r.request().url());return r.abort();});
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.stack));await page.route('**/__life-test',r=>r.fulfill({contentType:'text/html',body:html}));await page.goto(origin+'/__life-test');await page.waitForFunction(()=>window.result,{},{timeout:15000});
   const r=await page.evaluate(()=>window.result);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(r.info.landings,80);assert.ok(r.info.walks>12);assert.ok(r.walkSamples>100);assert.equal(r.walkErrors,0,'Walking stays attached to a real surface');assert.ok(r.biased>=8&&r.biased<45,'Cursor preference is a minority of landings');assert.ok(r.independent>r.biased);assert.ok(r.spontaneous>20);assert.ok(r.unique>35);assert.ok(r.durations>15);assert.ok(r.gaps.every(n=>n>=156&&n<=252));assert.equal(r.withoutPointer,0);assert.deepEqual(r.reduced.before,r.reduced.after);assert.equal(r.reduced.flightsBefore,r.reduced.flightsAfter);assert.equal(r.reduced.moving,false);assert.equal(r.pausedVisible,false);
-  assert.ok(r.foldedSamples>100&&r.openSamples>100);console.log('PASS: autonomous flights, varied routes, surface walking without penetration, folded resting/walking wings, deployed flying wings, occasional cursor bias, reduced motion and pause.');console.log(JSON.stringify({landings:r.info.landings,walks:r.info.walks,biased:r.biased,independent:r.independent,spontaneous:r.spontaneous,unique:r.unique,durations:r.durations,walkSamples:r.walkSamples,foldedSamples:r.foldedSamples,openSamples:r.openSamples},null,2));
+  assert.ok(r.info.localFlights>0 && r.info.localFlights<r.info.flights);
+  assert.ok(r.air.open>3*r.air.closed && r.air.varied===26);
+  assert.ok(r.air.high-r.air.low>.6 && r.air.sun===1 && r.air.shade<.9 && r.air.still);
+  assert.ok(r.foldedSamples>100&&r.openSamples>100);
+  console.log('PASS: short hops and flights, surface walks, wing posture, pointer bias, changing light, gusts and 26 independent leaves, reduced motion and pause.');
+  console.log(JSON.stringify({landings:r.info.landings,shortHops:r.info.localFlights,walks:r.info.walks,biased:r.biased,independent:r.independent,spontaneous:r.spontaneous,unique:r.unique,durations:r.durations,walkSamples:r.walkSamples,foldedSamples:r.foldedSamples,openSamples:r.openSamples,air:r.air},null,2));
 }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

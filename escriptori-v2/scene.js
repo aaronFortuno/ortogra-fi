@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../assets/vendor/three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from '../assets/vendor/three/addons/utils/BufferGeometryUtils.js';
+import { batchPlant } from './plant.js?v=0.3.7';
 import { loadDeskTextures, prepareMaterials } from '../escriptori/materials.js?v=1.22.1';
 import { prepareBinderLoad } from '../escriptori/binder-load.js?v=1.25.0';
 import { createLabelTexture } from '../escriptori/labels.js?v=1.11.0';
@@ -10,9 +10,9 @@ import { solarLight } from '../escriptori/solar.js?v=1.6.1';
 import { createSeatedLook, SEAT } from './seated-look.js?v=0.3.1';
 import { createRoom } from './room.js?v=0.3.6';
 import { createContacts } from './contacts.js?v=0.3.6';
-import { createDeskLife, movingLeaves } from './life.js?v=0.3.5';
+import { createDeskLife, movingLeaves } from './life.js?v=0.3.7';
 import { addPatina } from './patina.js?v=0.3.6';
-import { createGarden } from './garden.js?v=0.3.2';
+import { createGarden, breezeAt } from './garden.js?v=0.3.7';
 import { createPeripheralFocus } from './focus.js?v=0.3.2';
 import { createSunlitDust } from './sunlit-dust.js?v=0.3.4';
 import { addMonAMaModel } from '../escriptori/project-models.js?v=1.27.0';
@@ -204,10 +204,12 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     const living=!reduced.matches&&!document.hidden&&!active;
     if(living){
       clock+=lastTime===undefined?0:Math.min(.1,(time-lastTime)/1000);lastTime=time;dust.material.uniforms.time.value=clock;
-      life.tick(clock);
+      life.tick(clock,breezeAt(clock-.34),room.opening);
       if(time-lastShadow>250)renderer.shadowMap.needsUpdate=true;
     }
-    if(!living)lastTime=undefined;dust.visible=!active;garden.tick(clock,camera);
+    if(!living)lastTime=undefined;
+    dust.visible=!active;
+    sun.intensity=daylight.sunIntensity*garden.tick(clock,camera);
     if(inspected?.type==='sheet')placeInspection();
     if(controlsDirty||!lastView.equals(camera.matrixWorld)||!lastProjection.equals(camera.projectionMatrix)){projectControls();lastView.copy(camera.matrixWorld);lastProjection.copy(camera.projectionMatrix);controlsDirty=false;}
     if(renderer.shadowMap.needsUpdate)lastShadow=time;
@@ -407,18 +409,4 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     info:()=>({phase,selected:active?.project.id,index:active?.index||0,count:active?.project.kind==='box'?active.project.reliefs.length:3,secondary:Boolean(active?.pages?.[1]?.visible),paired:active?.pages?.[1]?.userData.sample?.role==='answers',inspection:inspected?.type||null}),
     diagnostics:()=>({look:look.info(),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,materials:materials.size,lampOn,windowOpen,life:life.info(),garden:garden.info(),dust:dust.geometry.attributes.position.count,buffer:[canvas.width,canvas.height],pixelRatio:renderer.getPixelRatio(),focus:lens.info(),lighting:{day:daylight.day,sky:sky.intensity,environment:scene.environmentIntensity,lampShadow:room.lamp.castShadow,sunPower:sun.intensity,direction:daylight.direction,altitude:daylight.altitude,automatic:manualMoment===null}}),
   };
-}
-
-// Keep reactive leaves and their own veins together; batch the static foliage.
-function batchPlant(plant){
-  if(!plant)return;plant.updateWorldMatrix(true,true);const inverse=plant.matrixWorld.clone().invert(),batches=new Map();
-  plant.traverse(n=>{if(!n.isMesh)return;let reactive=false;for(let parent=n;parent&&parent!==plant;parent=parent.parent)if(/^IndoorLeaf_\d+$/.test(parent.name)){n.userData.leafId=parent.name;reactive=movingLeaves.has(parent.name);break;}if(reactive)return;const key=n.material.uuid+'|'+Object.keys(n.geometry.attributes).sort().join(','),list=batches.get(key)||[];list.push(n);batches.set(key,list);});
-  for(const nodes of batches.values())if(nodes.length>1){const material=nodes[0].material;
-    const geometries=nodes.map(n=>(n.geometry.index?n.geometry.toNonIndexed():n.geometry.clone()).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,n.matrixWorld)));
-    const geometry=mergeGeometries(geometries,false);if(geometry){const mesh=new THREE.Mesh(geometry,material);mesh.name='StaticPlant';mesh.castShadow=mesh.receiveShadow=true;
-      // Preserve each leaf's identity through batching, without more draw calls
-      // or GPU attributes. Raycaster faceIndex addresses the concatenated faces.
-      let end=0;mesh.userData.leafRanges=geometries.map((g,i)=>({end:end+=g.getAttribute('position').count/3,id:nodes[i].userData.leafId||null}));
-      plant.add(mesh);for(const n of nodes){n.removeFromParent();n.geometry.dispose();}}for(const g of geometries)g.dispose();
-  }
 }
