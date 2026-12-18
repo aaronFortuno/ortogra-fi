@@ -8,9 +8,11 @@ import { createBinderShelf } from '../escriptori/binder-shelf.js?v=1.28.0';
 import { createPerformanceMonitor } from '../escriptori/performance.js?v=1.22.1';
 import { solarLight } from '../escriptori/solar.js?v=1.6.1';
 import { createSeatedLook, SEAT } from './seated-look.js?v=0.3.1';
-import { createRoom } from './room.js?v=0.3.6';
+import { createRoom } from './room.js?v=0.3.8';
+import { planJourney,followMaterial } from './journey.js?v=0.3.8';
+import { createReadingView } from './reading-view.js?v=0.3.8';
 import { createContacts } from './contacts.js?v=0.3.6';
-import { createDeskLife, movingLeaves } from './life.js?v=0.3.7';
+import { createDeskLife, movingLeaves } from './life.js?v=0.3.8';
 import { addPatina } from './patina.js?v=0.3.6';
 import { createGarden, breezeAt } from './garden.js?v=0.3.7';
 import { createPeripheralFocus } from './focus.js?v=0.3.2';
@@ -20,7 +22,7 @@ import { prepareStapler } from '../escriptori/stapler-mechanism.js?v=1.19.0';
 
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const flatBinder=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,-1),new THREE.Vector3(-1,0,0)));
-export async function createDesk({canvas,projects,resources,onStage,onObjectSound=()=>{},onAction=()=>{},onWindowChange=()=>{},onLampChange=()=>{},onLightingChange=()=>{}}){
+export async function createDesk({canvas,projects,resources,onClose,onStage,onObjectSound=()=>{},onAction=()=>{},onWindowChange=()=>{},onLampChange=()=>{},onLightingChange=()=>{}}){
   const surface=canvas.parentElement,renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'low-power'});
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.AgXToneMapping;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
@@ -98,8 +100,8 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
       labelMesh.geometry.computeVertexNormals();
       group.add(labelMesh);setLoad=prepareBinderLoad(group,variant++);
     }
-    else if(project.kind==='box'){labelMesh.position.set(0,-.01,.732);group.add(labelMesh);group.position.set(.49,0,-.06);}
-    else {labelMesh.position.set(.925,.051,-.81);labelMesh.rotation.x=-Math.PI/2;lid.add(labelMesh);group.position.set(project.id==='pauta'?.65:1.0,0,project.id==='pauta'?-.43:-.42);group.rotation.y=project.id==='pauta'?-.07:.13;if(project.id==='pauta')labelMesh.visible=false;}
+    else if(project.kind==='box'){labelMesh.position.set(0,-.01,.732);group.add(labelMesh);group.position.set(.49,0,-.018);}
+    else {labelMesh.position.set(.925,.051,-.81);labelMesh.rotation.x=-Math.PI/2;lid.add(labelMesh);group.position.set(project.id==='pauta'?.61:.966,0,-.417);group.rotation.y=project.id==='pauta'?-.018:.035;if(project.id==='pauta')labelMesh.visible=false;}
     if(project.kind==='binder')group.position.z=-.47+(variant%3)*.009;
     const hitQuad=project.kind==='binder'?[[-.20,-.91,.87],[.20,-.91,.87],[.20,.93,.87],[-.20,.93,.87]]:project.kind==='box'?[[-.95,-.31,.74],[.95,-.31,.74],[.95,.34,.74],[-.95,.34,.74]]:[[-.93,.05,-1.17],[.93,.05,-1.17],[.93,.05,1.17],[-.93,.05,1.17]];
     const model={project,group,lid,setLoad,hitQuad,homeLid:project.kind==='box'?-1.70:0,axis:project.kind==='binder'?'y':project.kind==='box'?'x':'z',angle:project.kind==='binder'?-Math.PI-.28:project.kind==='box'?-Math.PI*.57:Math.PI};lid.rotation[model.axis]=model.homeLid;models.set(project.id,model);
@@ -116,7 +118,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     m.home=m.group.position.clone();m.rotation=m.group.quaternion.clone();m.group.updateWorldMatrix(true,true);
     m.bounds=new THREE.Box3();const inverse=m.group.matrixWorld.clone().invert();m.group.traverse(n=>{if(n.isMesh){n.geometry.computeBoundingBox();m.bounds.union(n.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,n.matrixWorld)));}});m.outlineBounds=m.bounds.clone();
   }
-  for(const [name,x,z,scale]of [['Pothos',-.733,-.035,.12],['PencilCup',-.58,.22,.17],['LoosePencil',.39,.20,.15],['LooseWorksheet_1',.87,-.37,.12],['DeskStapler',.46,.19,.16]]){
+  for(const [name,x,z,scale]of [['Pothos',-.733,-.035,.12],['PencilCup',-.58,.22,.17],['LoosePencil',.39,.20,.15],['LooseWorksheet_1',.86,-.37,.12],['DeskStapler',.46,.19,.16]]){
     const node=asset.scene.getObjectByName(name);if(!node)continue;const holder=new THREE.Group();content.add(holder);holder.add(node);node.position.set(0,0,0);holder.position.set(x,0,z);holder.rotation.y=name==='LoosePencil'?-.4:name==='LooseWorksheet_1'?.06:0;holder.scale.setScalar(scale);holder.updateWorldMatrix(true,true);
     if(name==='PencilCup'){
       // The compact asset only retains the anchor for the procedural cup.
@@ -139,7 +141,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
   room.outside.material.map=gardenTexture;gardenTexture.colorSpace=THREE.SRGBColorSpace;room.outside.material.color.set('#ffffff');room.outside.material.needsUpdate=true;
   const garden=createGarden(scene,room.outside,reduced),dust=createSunlitDust(scene,sun,room.aperture);let lampOn=true,windowOpen=false;
   const life=createDeskLife({scene,camera,canvas,plant:content.getObjectByName('Pothos'),landingSurfaces:[room.root,content],reduced,redraw:requestRender,onBrush:()=>onObjectSound('chime','leaf')});
-  const rows=[createBinderShelf(['plec','trama','resso'].map(id=>models.get(id)),{left:-.831,surface:.75,gap:.001,animate,redraw:requestRender}),createBinderShelf(['sentit','fil-i-compte','mon-a-ma'].map(id=>models.get(id)),{left:-.10,right:.300,leanSign:-1,surface:.756,gap:.001,animate,redraw:requestRender})];
+  const rows=[createBinderShelf(['plec','trama','resso'].map(id=>models.get(id)),{left:-.611,surface:.75,gap:.001,animate,redraw:requestRender}),createBinderShelf(['sentit','fil-i-compte','mon-a-ma'].map(id=>models.get(id)),{left:-.10,right:.300,leanSign:-1,surface:.756,gap:.001,animate,redraw:requestRender})];
   const owner=m=>rows.find(row=>row.has(m)),shelf={has:m=>Boolean(owner(m)),take:m=>owner(m)?.take(m),leaving:(m,t)=>owner(m)?.leaving(m,t),prepareReturn:m=>owner(m)?.prepareReturn(m),restore:async()=>{for(const row of rows)if(row.info().departing)await row.restore();},info:()=>rows.map(row=>row.info())};
   const contacts=createContacts(scene,models,content);
 
@@ -190,7 +192,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     for(const [key,m]of motions){
       m.start??=time;
       const u=THREE.MathUtils.clamp((time-m.start)/m.duration,0,1);
-      m.update(u*u*(3-2*u));
+      m.update(key==='material'?u:u*u*(3-2*u));
       if(u===1){motions.delete(key);m.resolve();}
     }
     if(!active)camera.position.set(...SEAT);
@@ -288,7 +290,7 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
     const p=new THREE.Vector3(-.03-center.x,.772-box.min.y,-.035-center.z);
     return {position:p,rotation:q};
   }
-  function headTo(target,position=camera.position){const proxy=camera.clone();proxy.position.copy(position);proxy.up.set(0,0,-1);proxy.lookAt(target);return proxy.quaternion;}
+  const readingView=createReadingView(canvas,camera,requestRender,()=>phase==='reading'?active:null,onClose);
   async function select(id){
     if(active||phase!=='shelf')return;surface.dataset.busy='true';look.enabled=false;const m=models.get(id);
     hovered=null;for(const [key,motion]of motions)if(key.startsWith('hover-')){motions.delete(key);motion.resolve();}for(const other of models.values())if(other!==m)other.group.position.copy(other.home);
@@ -306,27 +308,51 @@ export async function createDesk({canvas,projects,resources,onStage,onObjectSoun
       if(m.project.kind!=='box')paint(m,m.index);else if(phase==='reading')paint(m,m.index);
       requestRender();return null;
     }).catch(error=>error).finally(()=>clearTimeout(timeout));
-    surface.dataset.open='true';phase='opening';if(shelf.has(m))await shelf.take(m);
-    const target=readingPose(m),focus=new THREE.Vector3(-.03,.79,.065),height=Math.max(.76,.62/(2*Math.tan(THREE.MathUtils.degToRad(50/2))*camera.aspect*.86));
-    const readPosition=new THREE.Vector3(focus.x,.79+height,focus.z+.006),readLook=headTo(focus,readPosition),from=m.home.clone(),q=m.rotation.clone();m.group.position.copy(from);m.group.quaternion.copy(q);m.lid.rotation[m.axis]=m.homeLid;
-    if(m.idle)m.idle.visible=false;
+    surface.dataset.open='true';phase='opening';
+    const binder=shelf.has(m),start=m.group.position.clone(),orientation=m.group.quaternion.clone();
+    const target=readingPose(m);
+    m.group.position.copy(start);m.group.quaternion.copy(orientation);m.lid.rotation[m.axis]=m.homeLid;
+    const focus=new THREE.Vector3(-.03,.79,.065);
+    const height=Math.max(.76,.62/(2*Math.tan(THREE.MathUtils.degToRad(50/2))*camera.aspect*.86));
+    const reading={focus,position:new THREE.Vector3(focus.x,.79+height,focus.z+.006)};
+    const seat={position:savedPosition,rotation:savedLook,fov:savedFov};
+    const lidTop=new THREE.Box3().setFromObject(box.lid,true).max.y;
+    const carry=planJourney(m,target,lidTop),follow=followMaterial(camera,m,seat,reading);
+    const hoverDepth=start.z-m.home.z;
     m.journey=t=>{
-      const exit=THREE.MathUtils.smoothstep(t,.15,1),settle=THREE.MathUtils.smoothstep(t,.38,.95),open=THREE.MathUtils.smoothstep(t,.52,1),pull=THREE.MathUtils.smoothstep(t,0,.43),travel=THREE.MathUtils.smoothstep(t,.4,1);
-      const forward=Math.max(from.z+.43,target.position.z);
-      m.group.position.set(THREE.MathUtils.lerp(from.x,target.position.x,travel),THREE.MathUtils.lerp(from.y,target.position.y,t)+Math.sin(Math.PI*t)*.11,THREE.MathUtils.lerp(from.z,forward,pull)+(target.position.z-forward)*travel);
-      m.group.quaternion.slerpQuaternions(q,target.rotation,settle);m.lid.rotation[m.axis]=THREE.MathUtils.lerp(m.homeLid,m.angle,open);m.setLoad?.(1-open);
-      if(m.terrains)for(const [i,node]of m.terrains)node.visible=t>.58&&i===m.index;
-      camera.position.lerpVectors(savedPosition,readPosition,exit);camera.quaternion.slerpQuaternions(savedLook,readLook,exit);camera.fov=THREE.MathUtils.lerp(savedFov,50,exit);camera.updateProjectionMatrix();
+      const u=binder?THREE.MathUtils.clamp((t-.14)/.86,0,1):t;
+      if(!binder||u>0||phase!=='opening')carry(u);
+      // Start pulling straight out as the neighbours straighten. During this
+      // short overlap the shelf owns tilt and height, the journey owns depth.
+      if(binder&&t<.42){
+        if(!u)m.group.position.z=m.home.z;
+        m.group.position.z+=.028*THREE.MathUtils.smoothstep(t,0,.19)*(1-THREE.MathUtils.smoothstep(t,.19,.42));
+      }
+      if(phase==='opening')m.group.position.z+=hoverDepth*(1-THREE.MathUtils.smoothstep(t,0,.32));
+      follow(t);
+      if(phase==='closing')readingView.blendBack(THREE.MathUtils.smoothstep(t,.66,1));
     };
-    await animate('material',t=>{m.journey(t);m.group.updateWorldMatrix(true,true);shelf.leaving(m,t);},2500);
+    if(m.idle&&m.project.kind!=='box')m.idle.visible=false;
+    const support=binder?shelf.take(m):null;
+    await Promise.all([support,animate('material',t=>{
+      m.journey(t);
+      if(binder&&t>.14){m.group.updateWorldMatrix(true,false);shelf.leaving(m,t);}
+    },binder?2050:1820)]);
     const error=await data;phase='reading';
+    readingView.begin(reading);
     if(error){await close();throw error;}
-    if(m.project.kind==='box')paint(m,m.index);
+    if(m.project.kind==='box'){m.idle.visible=false;paint(m,m.index);}
     delete surface.dataset.busy;resize();requestRender();onAction('obre_material',{projecte:id});
   }
   async function close(){
     if(!active||!['reading','inspecting'].includes(phase))return;if(inspected)await leaveInspection();const m=active;phase='closing';surface.dataset.busy='true';resize();
-    await shelf.prepareReturn(m);await animate('material',t=>m.journey(1-t),2500);if(shelf.has(m))await shelf.restore();
+    readingView.end();
+    if(m.idle&&m.project.kind==='box'){
+      m.idle.visible=m.index===0;
+      if(m.idle.visible)m.terrains.get(0).visible=false;
+    }
+    await Promise.all([shelf.prepareReturn(m),animate('material',t=>m.journey(1-t),shelf.has(m)?1660:1480)]);
+    if(shelf.has(m))await shelf.restore();
     for(const page of m.pages||[]){page.removeFromParent();page.geometry.dispose();page.material.dispose();}m.pages=null;if(m.terrains)for(const node of m.terrains.values())node.visible=false;
     if(m.idle){m.idle.visible=true;renderer.shadowMap.needsUpdate=true;}
     delete m.visit;life.pause(false);active=null;phase='shelf';look.enabled=true;look.sync();delete surface.dataset.open;delete surface.dataset.busy;controlsDirty=true;contactsDirty=true;requestRender();

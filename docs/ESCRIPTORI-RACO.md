@@ -1,4 +1,4 @@
-# Racó de treball · 16 de desembre de 2026
+# Racó de treball · 18 de desembre de 2026
 
 La vista principal d’[Escriptori](https://ortogra.fi/escriptori/) segueix el [croquis de l’autor](references/mockup-escriptori.png): una cantonada propera de taula, arxivadors recolzats i descobertes girant el cap. La finestra és a l’esquerra del dibuix. La portada ofereix un únic accés; `/escriptori-v2/` redirigeix al principal. L’escena anterior i els seus minijocs es conserven a `/escriptori/anterior.html`.
 
@@ -8,7 +8,11 @@ L’ull d’exploració és a `[-0.22, 1.06, 0.53]` metres, 30 cm a la dreta de 
 
 El gir horitzontal va de `-1.40` a `1.10` radians i el vertical de `-1.20` a `0.70`. Es poden descobrir la finestra, els papers, les carpetes, la làmpada i la prestatgeria superior. «Projectes» dona accés als nou recursos sense haver de trobar-los a l’escena.
 
-Per petició de l’autor, la consulta d’un material és una excepció a la posició fixa: el material arriba a la zona de treball i la càmera puja en el mateix recorregut per mirar-lo des de sobre, amb un camp de 50°. Els fulls reposen plans. L’alçada de lectura s’adapta a la proporció de pantalla, amb un mínim de 76 cm sobre el material. La informació i els botons queden fora del material. En tancar es restauren exactament posició, gir i zoom previs, i es torna a explorar des de la cadira. Els fulls i les tres maquetes es poden acostar des d’aquesta vista.
+En obrir un projecte, la càmera segueix el material des de la cadira fins a una vista zenital amb un camp de 50°. L’alçada de lectura s’adapta a la proporció de pantalla, amb un mínim de 76 cm sobre el material. La informació i els botons queden fora del material. Els fulls i les tres maquetes es poden acostar des d’aquesta vista.
+
+En lectura, arrossegar amb el ratolí o amb el dit permet mirar el projecte des de diferents angles. Amb el focus al llenç, les fletxes amunt i avall canvien la inclinació i Inici recupera la vista zenital. Un clic o toc fora del material el desa. El llindar de 6 píxels evita que un arrossegament el tanqui. La creu i Esc continuen disponibles. En tornar, el gir afegit es desfà durant el trajecte i es recuperen la posició, l’orientació i el zoom previs.
+
+`journey.js` defineix recorreguts reversibles per a la disposició actual. Els arxivadors surten del grup abans de girar i els de la dreta es desvien cap a l’esquerra per salvar la capsa. Les carpetes pugen per sobre de l’alçada mesurada de la tapa de Relleu, amb 7,5 cm de marge per al punt de transport. Si es mouen els mobles cal tornar a comprovar els recorreguts.
 
 ## Obertura sense esperar tots els exemples
 
@@ -18,7 +22,7 @@ Els darrers dos projectes conserven les seves textures de paper en memòria, evi
 
 ## Distribució i controls físics
 
-- Plec, Trama i Ressò es recolzen entre ells i contra la paret del racó.
+- Plec, Trama i Ressò es recolzen entre ells i contra un lateral de fusta que deixa lliure el pas davant de l’ampit.
 - Sentit, Fil i Compte i Món a mà es recolzen cap al costat contrari amb un subjectallibres metàl·lic en L.
 - La planta és a l’ampit i el pot buit de llapis és damunt de la taula. No travessen el suport dels arxivadors.
 - Relleu comença amb la capsa oberta i una còpia lleugera de la maqueta real. Els models detallats es carreguen en obrir-la.
@@ -72,7 +76,7 @@ La mosca alterna repòs, passejades i vols autònoms. Les pauses, els punts de r
 
 La mosca alterna vols baixos sobre la taula amb trajectes més alts i girs amb inclinació del cos. Quan s’espanta arrenca de seguida. En vols llargs pot frenar un instant abans d’aterrar. En caminar avança a petits impulsos i alterna dos grups de tres potes. De tant en tant es frega les potes davanteres en repòs. Les ales es pleguen sobre el dors quan camina o s’atura.
 
-Els punts de repòs es comproven amb raigs sobre els sòlids visibles. Abans de caminar es validen vuit punts i les normals de la superfície. Els vols segueixen corbes i no resolen col·lisions contínues amb tots els obstacles. Durant la consulta d’un recurs la mosca queda oculta. Amb moviment reduït s’aturen les animacions. No s’envien les decisions de la mosca ni la posició del punter a l’analítica.
+Els punts de repòs es comproven sobre els sòlids visibles. Abans de caminar es validen vuit punts, les diferències de nivell i les normals de la superfície. En vol i caminant, un raig curt ressegueix el segment entre la posició anterior i la següent del cos, amb 3,5 mm de marge. Al primer obstacle sòlid, inclòs el vidre, la mosca s’atura a 4 mm de la superfície, s’hi orienta i reposa. Les ales no tenen un volum de col·lisió propi. En repòs s’omet aquest càlcul. Durant la consulta d’un recurs la mosca queda oculta. Amb moviment reduït s’aturen les animacions. No s’envien les decisions de la mosca ni la posició del punter a l’analítica.
 
 ## Rendiment i comprovacions
 
@@ -104,7 +108,9 @@ L’ambient tranquil es redibuixa a un màxim aproximat de 30 Hz. Durant el vol 
 
 El botó de focus als controls del visor permet desactivar-lo i desa la preferència al dispositiu. En desactivar-lo s’allibera el buffer auxiliar; quan es consulta un material sempre s’omet el filtre per conservar les fitxes nítides. Si el dispositiu no admet el buffer necessari, el visor continua sense aquest efecte. Els comptadors de rendiment sumen els dos passos quan està actiu, sense presentar el triangle final com si fos tota l’escena.
 
-La interfície conserva transicions de 220 ms, els botons de mirada duren 420 ms, els acostaments i la finestra 820 ms i el recorregut dels materials 2.500 ms. Es respecta el moviment reduït.
+La interfície conserva transicions de 220 ms, els botons de mirada duren 420 ms i els acostaments i la finestra 820 ms. Les carpetes i la capsa triguen 1.820 ms a obrir-se i 1.480 ms a tornar. Els arxivadors triguen 2.050 ms a obrir-se i 1.660 ms a tornar, més 220 ms per recuperar el recolzament del grup. Es respecta el moviment reduït.
+
+`node tools/check-desk-collisions.cjs` comprova 100 posicions de cadascun dels nou materials contra els obstacles de l’escena i revisa l’enquadrament durant el transport. Prova també el clic interior, el gir amb ratolí i dit, el tancament exterior i el retorn de la càmera. `node tools/check-desk-life.cjs` inclou una làmina d’1 mm interposada mentre la mosca ja vola.
 
 `node tools/check-desk-corner.cjs` comprova el zoom sense inclinar ni desplaçar la cadira, els límits i el retorn del zoom després de llegir, l’acabat suau, la vista zenital, les descàrregues lentes i fallides, la pols, el jardí, les fulles, els controls físics, els nou recursos, les mostres, les maquetes, el tema, V4V i el mòbil. `node tools/check-desk-life.cjs` simula el mòdul real amb una llavor de prova: comprova l’autonomia, les rutes variades, les passejades adherides a superfícies, el biaix ocasional, la distància ampliada, el moviment reduït i la pausa.
 

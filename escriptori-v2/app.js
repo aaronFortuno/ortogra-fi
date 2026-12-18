@@ -4,6 +4,7 @@ import { loadCatalogue } from './catalogue.js?v=0.1.1';
 import { createCornerLightControls } from './light-controls.js?v=0.3.4';
 
 const workspace=document.querySelector('#workspace'),canvas=document.querySelector('#desk-canvas'),status=document.querySelector('#desk-status'),caption=document.querySelector('#hover-caption');
+const hint=document.querySelector('#desk-hint'),initialHint=hint.textContent;
 const list=document.querySelector('#projectes'),listButton=document.querySelector('.list-toggle'),info=document.querySelector('#material-info');
 const loading=createLoadingIndicator(document.querySelector('#desk-loading')),audio=createAmbientAudio(document.querySelector('#ambient-toggle')),reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let desk,busy=false,current=null,projects=[];
@@ -26,6 +27,7 @@ function updateInfo(){
   if(!current)return;const state=desk.info();document.querySelector('#sample-counter').textContent=(state.index+1)+' / '+state.count;
   const terrain=current.kind==='box';document.querySelector('#sample-inspect').textContent=terrain?'Acosta la maqueta':'Acosta la fitxa';document.querySelector('#sample-answer').hidden=terrain||!state.secondary;document.querySelector('#sample-answer').textContent=state.paired?'Acosta el solucionari':'Acosta la segona plantilla';
   workspace.dataset.inspecting=String(Boolean(state.inspection));document.querySelector('#inspection-close').hidden=!state.inspection;info.inert=Boolean(state.inspection);
+  hint.textContent=state.inspection?(terrain?'Arrossega per girar la maqueta':'Fes servir la roda per llegir el full'):'Arrossega per mirar al voltant · Clica fora per desar';
 }
 async function open(project){
   if(!desk||busy||current)return;busy=true;current=project;lightControls.close();document.querySelector('.view-tools').inert=true;setList(false);caption.classList.remove('visible');status.textContent='Preparant '+project.name+'…';
@@ -38,7 +40,10 @@ async function open(project){
 }
 async function close(){
   if(!current||busy)return;if(desk.info().inspection){await leaveInspection();return;}busy=true;
-  const previous=current;info.classList.remove('is-visible');await sleep(220);info.hidden=true;await desk.close();current=null;busy=false;document.querySelector('.view-tools').inert=false;(previous.button.hidden?listButton:previous.button).focus({preventScroll:true});
+  const previous=current;info.classList.remove('is-visible');info.inert=true;status.textContent='';
+  await Promise.all([sleep(220).then(()=>{info.hidden=true;}),desk.close()]);
+  current=null;busy=false;hint.textContent=initialHint;document.querySelector('.view-tools').inert=false;
+  (previous.button.hidden?listButton:previous.button).focus({preventScroll:true});
 }
 async function sample(delta){if(busy||!current||desk.info().inspection)return;busy=true;const buttons=info.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{await desk.changeSample(delta);updateInfo();track('canvia_mostra',{projecte:current.id,index:desk.info().index});}catch{status.textContent='No s’ha pogut carregar la mostra.';}finally{busy=false;buttons.forEach(b=>b.disabled=false);}}
 async function inspect(index){if(busy||!current)return;busy=true;try{await desk.inspect(index);updateInfo();document.querySelector('#inspection-close').focus({preventScroll:true});track('acosta_mostra',{projecte:current.id,index});}finally{busy=false;}}
@@ -74,13 +79,26 @@ async function start(){
     if(location.hostname==='ortogra.fi'&&location.protocol==='https:'&&!navigator.webdriver){const source=portal.querySelector('script[data-website-id]');if(source){const tracker=source.cloneNode(true);tracker.dataset.tag='escriptori-raco';document.head.append(tracker);}}
     for(const project of projects){
       const button=document.createElement('button');button.className='project-target';button.type='button';button.dataset.project=project.id;button.setAttribute('aria-label',project.name+' · '+project.purpose);button.setAttribute('aria-haspopup','false');project.button=button;
-      const hover=()=>{if(current||busy)return;desk?.highlight(project.id);caption.textContent=project.name+' · '+project.purpose;caption.classList.add('visible');};
-      button.addEventListener('pointerenter',hover);button.addEventListener('focus',hover);const leave=()=>{desk?.highlight(null);caption.classList.remove('visible');};button.addEventListener('pointerleave',leave);button.addEventListener('blur',leave);button.addEventListener('click',()=>open(project));document.querySelector('#shelf-controls').append(button);
+      const hover=()=>{
+        if(current||busy)return;
+        desk?.highlight(project.id);
+        caption.textContent=project.name+' · '+project.purpose;
+        const box=button.getBoundingClientRect(),area=workspace.getBoundingClientRect();
+        const half=caption.offsetWidth/2+10;
+        caption.style.left=Math.max(half,Math.min(area.width-half,box.left-area.left+box.width/2))+'px';
+        caption.style.top=Math.max(12,Math.min(area.height-105,box.bottom-area.top+12))+'px';
+        caption.classList.add('visible');
+      };
+      const leave=()=>{desk?.highlight(null);caption.classList.remove('visible');};
+      button.addEventListener('pointerenter',hover);
+      button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))hover();});
+      button.addEventListener('pointerleave',leave);button.addEventListener('blur',leave);
+      button.addEventListener('click',()=>open(project));document.querySelector('#shelf-controls').append(button);
       const link=document.createElement('button');link.type='button';link.textContent=project.name;const small=document.createElement('small');small.textContent=project.purpose;link.append(small);link.addEventListener('click',()=>open(project));document.querySelector('#project-list').append(link);
     }
     loading.update(5,'Carregant l’escriptori de prop…');
-    const {createDesk}=await import('./scene.js?v=0.3.7');
-    desk=await createDesk({canvas,projects,resources:createResourceLoader(manifest,root,loading.update),onStage:loading.update,onObjectSound:audio.playObject,onAction:track,onWindowChange:reflectWindow,onLampChange:reflectLamp,onLightingChange:lightControls.update});
+    const {createDesk}=await import('./scene.js?v=0.3.8');
+    desk=await createDesk({canvas,onClose:close,projects,resources:createResourceLoader(manifest,root,loading.update),onStage:loading.update,onObjectSound:audio.playObject,onAction:track,onWindowChange:reflectWindow,onLampChange:reflectLamp,onLightingChange:lightControls.update});
     const focus=desk.diagnostics().focus;reflectFocus(focus.enabled);document.querySelector('#focus-toggle').disabled=!focus.available;
     workspace.dataset.ready='true';workspace.setAttribute('aria-busy','false');canvas.removeAttribute('aria-hidden');canvas.tabIndex=0;canvas.setAttribute('aria-label','Arrossega o fes servir les fletxes per mirar al voltant des de la cadira. Fes servir la roda per apropar o allunyar la vista.');audio.start();loading.finish();
   }catch(error){loading.fail();workspace.setAttribute('aria-busy','false');workspace.classList.add('failed');status.textContent='Pots accedir a totes les eines des de la portada.';directLinks();console.error(error);}

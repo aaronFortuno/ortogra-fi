@@ -28,6 +28,17 @@ for(let i=0;i<50000&&life.info().landings<80;i++){
   if(info.landings>previous){previous=info.landings;stats[info.landingFromPointer?'biased':'independent']++;if(info.lastCause==='explore')stats.spontaneous++;if(info.landingFromPointer)stats.gaps.push(info.lastLandingGap);stats.unique.add(info.position.map(n=>n.toFixed(3)).join(','));stats.durations.add(info.lastDuration.toFixed(2));}
 }
 const summary={...stats,unique:stats.unique.size,durations:stats.durations.size,info:life.info()};
+// Put a 1 mm sheet in the path *after* takeoff. The next frame is far
+// enough away to miss the whole sheet if only the endpoint is tested.
+const wall=new THREE.Group(),pad=document.createElement('main'),testCanvas=document.createElement('canvas');
+pad.append(testCanvas);document.body.prepend(pad);
+const blocked=createDeskLife({scene,camera,canvas:testCanvas,landingSurfaces:[wall],reduced,redraw:()=>{},randomSource:()=>.5});
+testCanvas.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:mouse.x,clientY:mouse.y}));
+const sheet=new THREE.Mesh(new THREE.BoxGeometry(1,.001,1),new THREE.MeshBasicMaterial());
+sheet.position.set(-.22,.774,.015);wall.add(sheet);wall.updateMatrixWorld(true);
+blocked.tick(.075);
+summary.blocked=blocked.info();
+pad.remove();
 const backdrop=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
 const garden=createGarden(scene,backdrop,reduced);
 garden.setDay(1);
@@ -61,6 +72,9 @@ life.pause(true);summary.pausedVisible=life.fly.visible;window.result=summary;
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.stack));await page.route('**/__life-test',r=>r.fulfill({contentType:'text/html',body:html}));await page.goto(origin+'/__life-test');await page.waitForFunction(()=>window.result,{},{timeout:15000});
   const r=await page.evaluate(()=>window.result);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(r.info.landings,80);assert.ok(r.info.walks>12);assert.ok(r.walkSamples>100);assert.equal(r.walkErrors,0,'Walking stays attached to a real surface');assert.ok(r.biased>=8&&r.biased<45,'Cursor preference is a minority of landings');assert.ok(r.independent>r.biased);assert.ok(r.spontaneous>20);assert.ok(r.unique>35);assert.ok(r.durations>15);assert.ok(r.gaps.every(n=>n>=156&&n<=252));assert.equal(r.withoutPointer,0);assert.deepEqual(r.reduced.before,r.reduced.after);assert.equal(r.reduced.flightsBefore,r.reduced.flightsAfter);assert.equal(r.reduced.moving,false);assert.equal(r.pausedVisible,false);
   assert.ok(r.info.localFlights>0 && r.info.localFlights<r.info.flights);
+  assert.equal(r.blocked.intercepted,1);
+  assert.equal(r.blocked.fly,'resting');
+  assert.ok(Math.abs(r.blocked.position[1]-.7695)<.00001,'The fly stops on the near side of a thin sheet');
   assert.ok(r.air.open>3*r.air.closed && r.air.varied===26);
   assert.ok(r.air.high-r.air.low>.6 && r.air.sun===1 && r.air.shade<.9 && r.air.still);
   assert.ok(r.foldedSamples>100&&r.openSamples>100);

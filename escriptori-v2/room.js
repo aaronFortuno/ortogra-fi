@@ -66,6 +66,9 @@ export function createRoom(scene){
   box('Floor',[2.2,.05,2.2],[.2,-.03,.4],new THREE.MeshStandardMaterial({color:'#77715e',roughness:1}));
   box('BookendFoot',[.40,.006,.23],[.11,.753,-.47],iron,.003);
   box('BookendUpright',[.009,.41,.23],[.307,.961,-.47],iron,.003);
+  // Continue the inner edge of the sill into a wooden side support. The
+  // binders can slide straight out without crossing the sill or the plant.
+  box('WindowBookend',[.016,.418,.319],[-.625,.959,-.467],wood,.004);
   for(const z of [-.56,-.38]){const screw=new THREE.Mesh(new THREE.CylinderGeometry(.003,.003,.002,10),iron);screw.position.set(.29,.757,z);root.add(screw);}
   const scar=new THREE.MeshStandardMaterial({color:'#624022',roughness:1,transparent:true,opacity:.31,depthWrite:false});
   let wearSeed=3071;const wearRandom=()=>{wearSeed=(Math.imul(wearSeed,1664525)+1013904223)>>>0;return wearSeed/4294967296;};

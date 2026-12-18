@@ -67,12 +67,18 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
   fly.position.copy(lift(surface));
 
   function visible(node){for(let n=node;n;n=n.parent)if(!n.visible)return false;return true;}
+  const sweep=new THREE.Raycaster(),next=new THREE.Vector3(),delta=new THREE.Vector3(),hits=[];
+  let intercepted=0;
+  const solid=h=>h.object.isMesh&&visible(h.object)&&(h.object.name==='WindowGlass'||
+    (Array.isArray(h.object.material)?h.object.material.some(m=>!m.transparent):!h.object.material.transparent));
   function firstSolid(caster){
-    return caster.intersectObjects(landingSurfaces,true).find(h=>h.object.isMesh&&visible(h.object)&&![].concat(h.object.material).every(m=>m.transparent));
+    hits.length=0;
+    return caster.intersectObjects(landingSurfaces,true,hits).find(solid);
   }
   function hitSurface(hit){
     if(!hit?.face)return null;
     const normal=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize(),p=hit.point;
+    if(hit.object.name==='WindowGlass'&&normal.x<0)normal.negate();
     if(p.x<-.84||p.x>1.17||p.y<.74||p.y>1.49||p.z<-.65||p.z>.285||normal.y<-.25)return null;
     return {point:p.clone(),normal};
   }
@@ -116,6 +122,29 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
     const finished=flight;surface=finished.target;fly.position.copy(lift(surface));orient(surface.normal,finished.approach);flight=null;
     landings++;if(finished.biased)pointerLandings++;scheduleRest();
   }
+  // Sweep the actual segment that will be displayed. A fast fly can cover
+  // several centimetres in one frame, much more than a sheet or a lid.
+  // Three rejects meshes outside the finite ray before testing triangles.
+  function advance(path,travel){
+    path.getPointAt(travel,next);
+    delta.subVectors(next,fly.position);
+    const step=delta.length();
+    if(step<1e-8)return true;
+    delta.multiplyScalar(1/step);
+    sweep.set(fly.position,delta);sweep.far=step+.0035;
+    const hit=firstSolid(sweep);
+    if(!hit){fly.position.copy(next);return true;}
+    const normal=hit.face.normal.clone().applyMatrix3(normalMatrix.getNormalMatrix(hit.object.matrixWorld)).normalize();
+    if(normal.dot(delta)>0)normal.negate();
+    surface={point:hit.point.clone(),normal};
+    fly.position.copy(lift(surface));orient(normal,delta);
+    if(flight){
+      landings++;landingFromPointer=false;lastLandingGap=null;
+      flight=null;
+    }
+    walk=null;intercepted++;scheduleRest();
+    return false;
+  }
   function takeFlight(cause='explore'){
     if(paused||reduced.matches||flight)return;
     // Most flights explore independently. The cursor is only an occasional bias.
@@ -147,7 +176,7 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
       for(let i=1;i<=8;i++){
         const u=i/8,p=surface.point.clone().addScaledVector(forward,u*distance).addScaledVector(side,Math.sin(u*Math.PI)*distance*curve);
         surfaceRay.set(p.addScaledVector(normal,.02),normal.clone().negate());surfaceRay.far=.045;target=hitSurface(firstSolid(surfaceRay));
-        if(!target||target.normal.dot(normal)<.96){target=null;break;}points.push(lift(target));
+        if(!target||target.normal.dot(normal)<.96||Math.abs(target.point.clone().sub(surface.point).dot(normal))>.003){target=null;break;}points.push(lift(target));
       }
       if(!target)continue;
       const path=new THREE.CatmullRomCurve3(points,false,'centripetal');
@@ -226,19 +255,22 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
             s-=.116*x*Math.exp(-x*x);
           }
           const travel=flight.startle?1-(1-s)**2:s*s*(3-2*s);
-          flight.path.getPointAt(travel,fly.position);
-          flight.path.getTangentAt(travel,heading);
-          flight.path.getTangentAt(Math.min(1,travel+.045),ahead);
-          const roll=THREE.MathUtils.clamp(heading.x*ahead.z-heading.z*ahead.x,-.52,.52);
-          orient(up,heading,1-Math.exp(-27*dt),roll);
-          if(travel>.91)orient(flight.target.normal,flight.approach,THREE.MathUtils.smoothstep(travel,.91,1));
-          if(u===1)finishFlight();
+          if(advance(flight.path,travel)){
+            flight.path.getTangentAt(travel,heading);
+            flight.path.getTangentAt(Math.min(1,travel+.045),ahead);
+            const roll=THREE.MathUtils.clamp(heading.x*ahead.z-heading.z*ahead.x,-.52,.52);
+            orient(up,heading,1-Math.exp(-27*dt),roll);
+            if(travel>.91)orient(flight.target.normal,flight.approach,THREE.MathUtils.smoothstep(travel,.91,1));
+            if(u===1)finishFlight();
+          }
         }else if(walk){
           const u=THREE.MathUtils.clamp((seconds-walk.start)/walk.duration,0,1),cycles=walk.bursts*2*Math.PI;
           const travel=u-.91*Math.sin(u*cycles)/cycles;
-          walk.path.getPointAt(travel,fly.position);orient(walk.normal,walk.path.getTangentAt(travel,heading),1-Math.exp(-31*dt));
-          scurry=travel*cycles*4;
-          if(u===1){surface=walk.target;walk=null;scheduleRest();}
+          if(advance(walk.path,travel)){
+            orient(walk.normal,walk.path.getTangentAt(travel,heading),1-Math.exp(-31*dt));
+            scurry=travel*cycles*4;
+            if(u===1){surface=walk.target;walk=null;scheduleRest();}
+          }
         }else if(seconds>nextAction){if(random()<.58){if(!startWalk())takeFlight();}else takeFlight();}
       }
       const animated=!paused&&!reduced.matches;
@@ -253,6 +285,6 @@ export function createDeskLife({scene,camera,canvas,plant,landingSurfaces=[],red
       paused=value;fly.visible=!value;hasPointer=false;hoveredLeaf=null;lastPointer=null;if(!value)scheduleRest();
     },
     moving:()=>!paused&&!reduced.matches&&(Boolean(flight||walk)||wingSpread>.003||leaves.some(l=>Math.abs(l.bend)>.003||Math.abs(l.velocity)>.02)),
-    info:()=>({fly:flight?'flying':walk?'walking':'resting',wingSpread,flights,localFlights,walks,landings,pointerLandings,autoFlights,brushes,position:fly.position.toArray(),surfaceNormal:surface.normal.toArray(),bend:Math.max(0,...leaves.map(l=>Math.abs(l.bend))),landingFromPointer,lastDuration,lastCause,lastLandingGap}),
+    info:()=>({fly:flight?'flying':walk?'walking':'resting',wingSpread,intercepted,flights,localFlights,walks,landings,pointerLandings,autoFlights,brushes,position:fly.position.toArray(),surfaceNormal:surface.normal.toArray(),bend:Math.max(0,...leaves.map(l=>Math.abs(l.bend))),landingFromPointer,lastDuration,lastCause,lastLandingGap}),
   };
 }
